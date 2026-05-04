@@ -14,7 +14,7 @@ from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, urlencode, urlparse, urlunparse
 
 try:
     import psycopg
@@ -48,6 +48,32 @@ MODULE_TABLES = {
     "qor": "qor_records",
 }
 MODULE_ROUTE_PATHS = {module: f"/{module}" for module in MODULE_TABLES if module != "itn"}
+RECORD_IMPORT_COLUMNS = (
+    "prefix",
+    "year",
+    "serial",
+    "number",
+    "title",
+    "department",
+    "owner",
+    "status",
+    "created_at",
+    "notes",
+    "updated_at",
+    "created_by",
+    "updated_by",
+)
+USER_IMPORT_COLUMNS = (
+    "username",
+    "display_name",
+    "password_salt",
+    "password_hash",
+    "role",
+    "is_active",
+    "must_change_password",
+    "created_at",
+    "updated_at",
+)
 
 if psycopg is not None:
     DB_INTEGRITY_ERRORS = (sqlite3.IntegrityError, psycopg.IntegrityError)
@@ -496,6 +522,172 @@ def init_db() -> None:
         cleanup_expired_sessions(connection)
         seed_default_admin(connection)
         connection.commit()
+
+
+def init_sqlite_db(local_db_path: Path) -> None:
+    global DB_BACKEND, DB_PATH
+
+    previous_backend = DB_BACKEND
+    previous_db_path = DB_PATH
+    try:
+        DB_BACKEND = "sqlite"
+        DB_PATH = local_db_path.resolve()
+        init_db()
+    finally:
+        DB_BACKEND = previous_backend
+        DB_PATH = previous_db_path
+
+
+def get_source_table_columns(connection: DBConnection, table_name: str) -> set[str]:
+    rows = connection.execute(
+        """
+        SELECT column_name
+        FROM information_schema.columns
+        WHERE table_schema = 'public' AND table_name = %s
+        """,
+        (table_name,),
+    ).fetchall()
+    return {row["column_name"] for row in rows}
+
+
+def sqlite_upsert(
+    connection: sqlite3.Connection,
+    table_name: str,
+    row: dict[str, object],
+    conflict_column: str,
+) -> None:
+    columns = tuple(row.keys())
+    placeholders = ", ".join("?" for _ in columns)
+    column_list = ", ".join(columns)
+    assignments = ", ".join(f"{column} = excluded.{column}" for column in columns if column != conflict_column)
+    connection.execute(
+        f"""
+        INSERT INTO {table_name} ({column_list})
+        VALUES ({placeholders})
+        ON CONFLICT({conflict_column}) DO UPDATE SET {assignments}
+        """,
+        tuple(row[column] for column in columns),
+    )
+
+
+def import_settings_from_online(source: DBConnection, target: sqlite3.Connection) -> int:
+    rows = source.execute("SELECT key, value FROM settings ORDER BY key").fetchall()
+    for row in rows:
+        sqlite_upsert(target, "settings", {"key": row["key"], "value": row["value"]}, "key")
+    return len(rows)
+
+
+def import_users_from_online(source: DBConnection, target: sqlite3.Connection) -> int:
+    source_columns = get_source_table_columns(source, "users")
+    missing_columns = set(USER_IMPORT_COLUMNS) - source_columns
+    if missing_columns:
+        raise RuntimeError(f"Colonnes utilisateurs manquantes dans la base en ligne: {', '.join(sorted(missing_columns))}")
+
+    column_list = ", ".join(USER_IMPORT_COLUMNS)
+    rows = source.execute(f"SELECT {column_list} FROM users ORDER BY id").fetchall()
+    for row in rows:
+        sqlite_upsert(
+            target,
+            "users",
+            {
+                "username": row["username"],
+                "display_name": row["display_name"],
+                "password_salt": row["password_salt"],
+                "password_hash": row["password_hash"],
+                "role": row["role"],
+                "is_active": int(bool(row["is_active"])),
+                "must_change_password": int(bool(row["must_change_password"])),
+                "created_at": row["created_at"],
+                "updated_at": row["updated_at"],
+            },
+            "username",
+        )
+    return len(rows)
+
+
+def import_records_from_online(source: DBConnection, target: sqlite3.Connection, table_name: str) -> int:
+    source_columns = get_source_table_columns(source, table_name)
+    missing_columns = set(RECORD_IMPORT_COLUMNS) - source_columns
+    if missing_columns:
+        raise RuntimeError(f"Colonnes fiches manquantes dans {table_name}: {', '.join(sorted(missing_columns))}")
+
+    column_list = ", ".join(RECORD_IMPORT_COLUMNS)
+    rows = source.execute(f"SELECT {column_list} FROM {table_name} ORDER BY id").fetchall()
+    for row in rows:
+        sqlite_upsert(
+            target,
+            table_name,
+            {column: row[column] for column in RECORD_IMPORT_COLUMNS},
+            "number",
+        )
+    return len(rows)
+
+
+def clear_local_import_tables(connection: sqlite3.Connection) -> None:
+    connection.execute("DELETE FROM sessions")
+    for table_name in MODULE_TABLES.values():
+        connection.execute(f"DELETE FROM {table_name}")
+    connection.execute("DELETE FROM settings")
+    connection.execute("DELETE FROM users")
+
+
+def prepare_online_database_url(online_database_url: str) -> str:
+    parsed = urlparse(online_database_url)
+    hostname = parsed.hostname or ""
+    query = parse_qs(parsed.query)
+
+    if hostname.endswith(".railway.internal"):
+        raise RuntimeError(
+            "Cette URL Railway est interne. Depuis votre PC, utilisez DATABASE_PUBLIC_URL "
+            "ou une URL avec un hote qui finit par .proxy.rlwy.net."
+        )
+
+    if hostname.endswith(".proxy.rlwy.net") and "sslmode" not in query:
+        query["sslmode"] = ["require"]
+        return urlunparse(parsed._replace(query=urlencode(query, doseq=True)))
+
+    return online_database_url
+
+
+def import_online_to_local(
+    online_database_url: str,
+    local_db_path: Path,
+    replace_local: bool = False,
+) -> dict[str, object]:
+    if psycopg is None or dict_row is None:
+        raise RuntimeError("Le package psycopg est requis pour importer depuis PostgreSQL.")
+
+    local_db_path = local_db_path.resolve()
+    init_sqlite_db(local_db_path)
+
+    summary: dict[str, object] = {
+        "localDbPath": str(local_db_path),
+        "replaceLocal": replace_local,
+        "settings": 0,
+        "users": 0,
+        "records": {},
+    }
+
+    prepared_online_database_url = prepare_online_database_url(online_database_url)
+
+    with psycopg.connect(prepared_online_database_url, row_factory=dict_row) as source:
+        with sqlite3.connect(local_db_path) as target:
+            target.row_factory = sqlite3.Row
+            target.execute("PRAGMA foreign_keys = ON")
+            target.execute("BEGIN IMMEDIATE")
+            if replace_local:
+                clear_local_import_tables(target)
+
+            summary["settings"] = import_settings_from_online(source, target)
+            summary["users"] = import_users_from_online(source, target)
+
+            record_counts: dict[str, int] = {}
+            for module_name, table_name in MODULE_TABLES.items():
+                record_counts[module_name] = import_records_from_online(source, target, table_name)
+            summary["records"] = record_counts
+            target.commit()
+
+    return summary
 
 
 def cleanup_expired_sessions(connection: DBConnection) -> None:
@@ -1703,9 +1895,42 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Registre numerique des fiches qualite")
     parser.add_argument("--reset-user-password", dest="reset_user_password", help="Nom d'utilisateur a reinitialiser")
     parser.add_argument("--new-password", dest="new_password", help="Nouveau mot de passe")
+    parser.add_argument(
+        "--import-online-to-local",
+        action="store_true",
+        help="Importe les donnees PostgreSQL en ligne vers la base SQLite locale",
+    )
+    parser.add_argument(
+        "--online-database-url",
+        dest="online_database_url",
+        help="URL PostgreSQL de la base en ligne. Peut aussi etre fournie avec ONLINE_DATABASE_URL.",
+    )
+    parser.add_argument(
+        "--local-db-path",
+        dest="local_db_path",
+        default=str(DB_PATH),
+        help="Chemin de la base SQLite locale a remplir",
+    )
+    parser.add_argument(
+        "--replace-local",
+        action="store_true",
+        help="Vide les donnees locales avant l'import pour obtenir une copie de la base en ligne",
+    )
     args = parser.parse_args()
 
-    if args.reset_user_password:
+    if args.import_online_to_local:
+        online_database_url = (args.online_database_url or os.environ.get("ONLINE_DATABASE_URL", "")).strip()
+        if not online_database_url:
+            raise SystemExit("Utilisez --online-database-url ou la variable ONLINE_DATABASE_URL.")
+
+        import_summary = import_online_to_local(
+            online_database_url,
+            Path(args.local_db_path),
+            replace_local=args.replace_local,
+        )
+        print("Import termine.")
+        print(json.dumps(import_summary, ensure_ascii=False, indent=2))
+    elif args.reset_user_password:
         if not args.new_password:
             raise SystemExit("Utilisez --new-password pour definir le nouveau mot de passe.")
         reset_password_by_username(args.reset_user_password, args.new_password)

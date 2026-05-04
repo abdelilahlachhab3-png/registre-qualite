@@ -1040,9 +1040,14 @@ async function fetchJson(url, options = {}) {
     ...options,
   });
 
-  const data = await response.json();
+  const contentType = response.headers.get("Content-Type") || "";
+  const data = contentType.includes("application/json")
+    ? await response.json()
+    : { error: await response.text() };
+
   if (!response.ok) {
-    const error = new Error(data.error || "La requete a echoue.");
+    const fallbackMessage = `La requete a echoue (${response.status}).`;
+    const error = new Error(data.error || data.message || fallbackMessage);
     error.status = response.status;
     throw error;
   }

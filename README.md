@@ -49,6 +49,23 @@ Variables disponibles :
 
 Si `DATABASE_URL` est defini, l'application utilise PostgreSQL. Sinon elle utilise SQLite en local.
 
+## Importer la base en ligne vers la base locale
+
+Pour recuperer les donnees de PostgreSQL en ligne dans `quality_sheets.db` :
+
+```bash
+python server.py --import-online-to-local --online-database-url "postgresql://user:password@host:5432/dbname"
+```
+
+Par defaut, l'import met a jour ou ajoute les donnees sans vider la base locale. Pour faire une copie locale propre de la base en ligne :
+
+```bash
+python server.py --import-online-to-local --online-database-url "postgresql://user:password@host:5432/dbname" --replace-local
+```
+
+Vous pouvez aussi utiliser la variable d'environnement `ONLINE_DATABASE_URL` au lieu de mettre l'URL dans la commande.
+L'import copie les parametres, les utilisateurs et les fiches de tous les modules vers SQLite. Les sessions de connexion ne sont pas importees.
+
 ## Mot de passe oublie
 
 Deux solutions sont disponibles :
