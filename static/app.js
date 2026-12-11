@@ -46,20 +46,33 @@ const MODULES = {
     placeholderPrefix: "QT230201-GSS-QA-QOR-01417",
   },
 };
+const MODULE_KEYS = Object.keys(MODULES);
 const DEFAULT_MODULE_KEY = "itn";
 
+function createDefaultFilters() {
+  return { query: "", status: "all", owner: "all", year: "all" };
+}
+
 const state = {
-  currentModule: getCurrentModule(),
+  currentModule: getModuleFromPath(),
   records: [],
   reusableRecords: [],
   ownerOptions: [],
   users: [],
   editingId: null,
   currentUser: null,
-  settings: { prefix: MODULES[getCurrentModule()].placeholderPrefix, usingReservedNumber: false },
-  filters: { query: "", status: "all", owner: "all", year: "all" },
+  settings: {
+    prefix: MODULES[getModuleFromPath()].placeholderPrefix,
+    nextNumber: "",
+    nextFreshSerial: null,
+    usingReservedNumber: false,
+  },
+  // Chaque module garde sa propre recherche et ses propres filtres.
+  filtersByModule: Object.fromEntries(MODULE_KEYS.map((key) => [key, createDefaultFilters()])),
+  summary: null,
   lastSyncLabel: "",
 };
+state.filters = state.filtersByModule[state.currentModule];
 
 const statusLabels = {
   draft: "Brouillon",
@@ -69,6 +82,7 @@ const statusLabels = {
   unused: "Non utilise",
   archived: "Archivee",
 };
+const STATUS_ORDER = ["in_review", "draft", "approved", "reserved", "unused", "archived"];
 
 const roleLabels = {
   viewer: "Lecteur",
@@ -85,19 +99,23 @@ const elements = {
   authFeedback: document.querySelector("#auth-feedback"),
   passwordForm: document.querySelector("#password-form"),
   passwordWarning: document.querySelector("#password-warning"),
+  passwordWarningButton: document.querySelector("#password-warning-button"),
   currentPassword: document.querySelector("#current-password"),
   newPassword: document.querySelector("#new-password"),
   confirmPassword: document.querySelector("#confirm-password"),
   currentUserName: document.querySelector("#current-user-name"),
   currentUserRole: document.querySelector("#current-user-role"),
+  userAvatar: document.querySelector("#user-avatar"),
+  userMenuButton: document.querySelector("#user-menu-button"),
+  userMenuPanel: document.querySelector("#user-menu-panel"),
   logoutButton: document.querySelector("#logout-button"),
-  moduleNavLinks: [...document.querySelectorAll(".module-nav__link")],
-  topbarModuleCode: document.querySelector("#topbar-module-code"),
-  heroTitle: document.querySelector("#hero-title"),
+  moduleTabs: [...document.querySelectorAll(".module-tab")],
+  moduleEyebrow: document.querySelector("#module-eyebrow"),
+  moduleTitle: document.querySelector("#module-title"),
   settingsTitle: document.querySelector("#settings-title"),
   reserveTitle: document.querySelector("#reserve-title"),
   recordsTitle: document.querySelector("#records-title"),
-  adminPanel: document.querySelector("#admin-panel"),
+  recordsWrapper: document.querySelector("#records-wrapper"),
   userForm: document.querySelector("#user-form"),
   usersBody: document.querySelector("#users-body"),
   userRowTemplate: document.querySelector("#user-row-template"),
@@ -107,6 +125,8 @@ const elements = {
   quickReservePreferredList: document.querySelector("#quick-reserve-preferred-list"),
   quickReservePreview: document.querySelector("#quick-reserve-preview"),
   quickReserveButton: document.querySelector("#quick-reserve-button"),
+  newRecordButton: document.querySelector("#new-record-button"),
+  openReserveButton: document.querySelector("#open-reserve-button"),
   form: document.querySelector("#record-form"),
   formTitle: document.querySelector("#form-title"),
   submitButton: document.querySelector("#submit-button"),
@@ -125,6 +145,7 @@ const elements = {
   nextNumberLabel: document.querySelector("#next-number-label"),
   nextNumber: document.querySelector("#next-number"),
   reviewCount: document.querySelector("#review-count"),
+  unusedCount: document.querySelector("#unused-count"),
   recordsBody: document.querySelector("#records-body"),
   rowTemplate: document.querySelector("#row-template"),
   emptyState: document.querySelector("#empty-state"),
@@ -133,8 +154,18 @@ const elements = {
   statusFilter: document.querySelector("#status-filter"),
   ownerFilter: document.querySelector("#owner-filter"),
   yearFilter: document.querySelector("#year-filter"),
+  statusChips: document.querySelector("#status-chips"),
+  globalSearchInput: document.querySelector("#global-search-input"),
+  globalSearchResults: document.querySelector("#global-search-results"),
   reusableNumberField: document.querySelector("#reusable-number-field"),
   reusableNumberSelect: document.querySelector("#reusable-number-select"),
+  dialogs: {
+    record: document.querySelector("#record-dialog"),
+    reserve: document.querySelector("#reserve-dialog"),
+    password: document.querySelector("#password-dialog"),
+    settings: document.querySelector("#settings-dialog"),
+    users: document.querySelector("#users-dialog"),
+  },
   userFields: {
     displayName: document.querySelector("#user-display-name"),
     username: document.querySelector("#user-username"),
@@ -152,9 +183,15 @@ const elements = {
   },
 };
 
+let feedbackTimer = null;
+let globalSearchTimer = null;
+let globalSearchRequest = 0;
+
 initialize();
 
-function getCurrentModule() {
+/* ---------- Modules et navigation ---------- */
+
+function getModuleFromPath() {
   const normalizedPath = window.location.pathname.replace(/\/+$/, "") || "/";
   return Object.entries(MODULES).find(([, module]) => module.path === normalizedPath)?.[0] || DEFAULT_MODULE_KEY;
 }
@@ -163,9 +200,9 @@ function getModuleConfig() {
   return MODULES[state.currentModule] || MODULES[DEFAULT_MODULE_KEY];
 }
 
-function buildModuleApiUrl(path, extraParams = null) {
+function buildModuleApiUrl(path, extraParams = null, moduleKey = state.currentModule) {
   const url = new URL(path, window.location.origin);
-  url.searchParams.set("module", state.currentModule);
+  url.searchParams.set("module", moduleKey);
 
   if (extraParams instanceof URLSearchParams) {
     extraParams.forEach((value, key) => {
@@ -178,19 +215,69 @@ function buildModuleApiUrl(path, extraParams = null) {
   return `${url.pathname}${url.search}`;
 }
 
+async function switchModule(moduleKey, options = {}) {
+  const { pushHistory = true, filters = null } = options;
+  if (!MODULES[moduleKey]) return;
+
+  const sameModule = moduleKey === state.currentModule;
+  if (filters) {
+    state.filtersByModule[moduleKey] = { ...createDefaultFilters(), ...filters };
+  }
+  if (sameModule && !filters) return;
+
+  closeAllDialogs();
+  state.currentModule = moduleKey;
+  state.filters = state.filtersByModule[moduleKey];
+  state.editingId = null;
+  state.records = [];
+  state.reusableRecords = [];
+  state.settings.nextNumber = "";
+  state.settings.nextFreshSerial = null;
+
+  if (pushHistory && window.location.pathname !== MODULES[moduleKey].path) {
+    window.history.pushState({ module: moduleKey }, "", MODULES[moduleKey].path);
+  }
+
+  applyFiltersToInputs();
+  renderModuleChrome();
+  hideFeedback(elements.feedback);
+  elements.recordsWrapper.dataset.loading = "true";
+
+  try {
+    await Promise.all([loadSettings(), loadRecords()]);
+    resetForm();
+  } catch (error) {
+    if (error.status === 401) showLogin();
+  } finally {
+    elements.recordsWrapper.dataset.loading = "false";
+  }
+}
+
+function applyFiltersToInputs() {
+  elements.searchInput.value = state.filters.query;
+  elements.statusFilter.value = state.filters.status;
+  // Les listes Responsable / Annee sont reconstruites au chargement des fiches.
+}
+
 function renderModuleChrome() {
   const module = getModuleConfig();
 
   document.title = `Registre Qualite ${module.code}`;
-  elements.topbarModuleCode.textContent = module.code;
-  elements.heroTitle.textContent = `Maitrisez la numerotation et la validation de chaque fiche ${module.code}`;
+  elements.moduleEyebrow.textContent = `Suivi ${module.code}`;
+  elements.moduleTitle.textContent = `Registre des fiches ${module.code}`;
   elements.settingsTitle.textContent = `Parametres de numerotation ${module.code}`;
   elements.reserveTitle.textContent = `Generer plusieurs numeros ${module.code}`;
   elements.recordsTitle.textContent = `Liste des fiches ${module.code}`;
   elements.emptyState.textContent = module.emptyLabel;
   elements.prefixInput.placeholder = module.placeholderPrefix;
-  elements.moduleNavLinks.forEach((link) => {
-    link.dataset.active = link.dataset.module === state.currentModule ? "true" : "false";
+  elements.moduleTabs.forEach((tab) => {
+    const active = tab.dataset.module === state.currentModule;
+    tab.dataset.active = active ? "true" : "false";
+    if (active) {
+      tab.setAttribute("aria-current", "page");
+    } else {
+      tab.removeAttribute("aria-current");
+    }
   });
 
   if (!state.editingId) {
@@ -204,8 +291,9 @@ function initialize() {
   bindEvents();
   restoreSession();
   window.setInterval(() => {
-    if (state.currentUser) {
+    if (state.currentUser && !isAnyDialogOpen()) {
       loadRecords({ silent: true }).catch(() => {});
+      loadSummary().catch(() => {});
     }
   }, 30000);
 }
@@ -217,18 +305,40 @@ function bindEvents() {
   elements.quickReserveForm.addEventListener("submit", handleQuickReserve);
   elements.form.addEventListener("submit", handleSubmit);
   elements.userForm.addEventListener("submit", handleCreateUser);
-  elements.resetButton.addEventListener("click", resetForm);
+  elements.resetButton.addEventListener("click", () => {
+    const editingId = state.editingId;
+    resetForm();
+    if (editingId) closeDialog(elements.dialogs.record);
+  });
   elements.refreshButton.addEventListener("click", () => loadDashboard());
   elements.savePrefixButton.addEventListener("click", savePrefix);
   elements.exportButton.addEventListener("click", exportCsv);
+  elements.newRecordButton.addEventListener("click", openNewRecordDialog);
+  elements.openReserveButton.addEventListener("click", () => {
+    updateQuickReservePreview();
+    openDialog(elements.dialogs.reserve);
+    elements.quickReserveCount.focus();
+  });
+  elements.passwordWarningButton.addEventListener("click", () => openDialog(elements.dialogs.password));
+
+  // Onglets : changement de module sans rechargement de page.
+  elements.moduleTabs.forEach((tab) => {
+    tab.addEventListener("click", (event) => {
+      if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+      event.preventDefault();
+      switchModule(tab.dataset.module);
+    });
+  });
+  window.addEventListener("popstate", () => {
+    switchModule(getModuleFromPath(), { pushHistory: false });
+  });
+
+  // Filtres de la liste.
   elements.searchInput.addEventListener("input", (event) => {
     state.filters.query = event.target.value.trim().toLowerCase();
     loadRecords({ silent: true }).catch(() => {});
   });
-  elements.statusFilter.addEventListener("change", (event) => {
-    state.filters.status = event.target.value;
-    loadRecords({ silent: true }).catch(() => {});
-  });
+  elements.statusFilter.addEventListener("change", (event) => setStatusFilter(event.target.value));
   elements.ownerFilter.addEventListener("change", (event) => {
     state.filters.owner = event.target.value;
     loadRecords({ silent: true }).catch(() => {});
@@ -237,18 +347,227 @@ function bindEvents() {
     state.filters.year = event.target.value;
     loadRecords({ silent: true }).catch(() => {});
   });
+
   elements.fields.year.addEventListener("input", updateLiveNumber);
   elements.reusableNumberSelect.addEventListener("change", updateLiveNumber);
   elements.quickReservePreferredList.addEventListener("change", updateQuickReservePreview);
   elements.quickReserveCount.addEventListener("input", updateQuickReservePreview);
+
+  // Menu utilisateur.
+  elements.userMenuButton.addEventListener("click", (event) => {
+    event.stopPropagation();
+    toggleUserMenu();
+  });
+  elements.userMenuPanel.addEventListener("click", (event) => {
+    const action = event.target.closest("[data-menu-action]")?.dataset.menuAction;
+    if (!action) return;
+    toggleUserMenu(false);
+    handleMenuAction(action);
+  });
+
+  // Recherche dans tous les modules.
+  elements.globalSearchInput.addEventListener("input", () => {
+    window.clearTimeout(globalSearchTimer);
+    globalSearchTimer = window.setTimeout(runGlobalSearch, 250);
+  });
+  elements.globalSearchInput.addEventListener("keydown", (event) => {
+    if (event.key === "Enter") {
+      event.preventDefault();
+      const first = elements.globalSearchResults.querySelector("[data-result]");
+      if (first) first.click();
+    }
+    if (event.key === "Escape") {
+      closeGlobalSearch();
+      elements.globalSearchInput.blur();
+    }
+  });
+  elements.globalSearchInput.addEventListener("focus", () => {
+    if (elements.globalSearchResults.childElementCount > 0) {
+      elements.globalSearchResults.hidden = false;
+    }
+  });
+
+  // Fermeture des menus au clic exterieur.
+  document.addEventListener("click", (event) => {
+    if (!event.target.closest(".user-menu")) toggleUserMenu(false);
+    if (!event.target.closest(".global-search")) closeGlobalSearch();
+  });
+
+  // Fenetres.
+  document.querySelectorAll("[data-close-dialog]").forEach((button) => {
+    button.addEventListener("click", () => closeDialog(button.closest("dialog")));
+  });
+  Object.values(elements.dialogs).forEach((dialog) => {
+    dialog.addEventListener("click", (event) => {
+      if (event.target === dialog) closeDialog(dialog);
+    });
+  });
+  elements.dialogs.record.addEventListener("close", () => {
+    if (state.editingId) resetForm();
+  });
+
+  document.addEventListener("keydown", handleShortcuts);
 }
+
+function handleShortcuts(event) {
+  if (!state.currentUser || elements.appShell.hidden) return;
+
+  // Alt+1..5 : changer de module (event.code fonctionne aussi en AZERTY).
+  if (event.altKey && !event.ctrlKey && !event.metaKey) {
+    const match = /^(?:Digit|Numpad)([1-5])$/.exec(event.code);
+    if (match) {
+      event.preventDefault();
+      switchModule(MODULE_KEYS[Number(match[1]) - 1]);
+      return;
+    }
+  }
+
+  // Ctrl+K : recherche dans tous les modules.
+  if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
+    event.preventDefault();
+    elements.globalSearchInput.focus();
+    elements.globalSearchInput.select();
+  }
+}
+
+/* ---------- Menu utilisateur et fenetres ---------- */
+
+function toggleUserMenu(force) {
+  const open = typeof force === "boolean" ? force : elements.userMenuPanel.hidden;
+  elements.userMenuPanel.hidden = !open;
+  elements.userMenuButton.setAttribute("aria-expanded", open ? "true" : "false");
+}
+
+async function handleMenuAction(action) {
+  if (action === "password") {
+    openDialog(elements.dialogs.password);
+    elements.currentPassword.focus();
+    return;
+  }
+
+  if (action === "settings") {
+    elements.prefixInput.value = state.settings.prefix;
+    openDialog(elements.dialogs.settings);
+    return;
+  }
+
+  if (action === "users" && isAdmin()) {
+    openDialog(elements.dialogs.users);
+    try {
+      await loadUsersIfAllowed();
+    } catch (error) {
+      showFeedback(error.message, "error");
+    }
+  }
+}
+
+function openDialog(dialog) {
+  if (!dialog) return;
+  closeAllDialogs(dialog);
+  const feedback = dialog.querySelector("[data-dialog-feedback]");
+  if (feedback) hideFeedback(feedback);
+  if (!dialog.open) dialog.showModal();
+}
+
+function closeDialog(dialog) {
+  if (dialog?.open) dialog.close();
+}
+
+function closeAllDialogs(except = null) {
+  Object.values(elements.dialogs).forEach((dialog) => {
+    if (dialog !== except) closeDialog(dialog);
+  });
+}
+
+function isAnyDialogOpen() {
+  return Object.values(elements.dialogs).some((dialog) => dialog.open);
+}
+
+function getOpenDialog() {
+  return Object.values(elements.dialogs).find((dialog) => dialog.open) || null;
+}
+
+function openNewRecordDialog() {
+  if (!canEdit()) return;
+  resetForm();
+  openDialog(elements.dialogs.record);
+  elements.fields.title.focus();
+}
+
+/* ---------- Recherche dans tous les modules ---------- */
+
+async function runGlobalSearch() {
+  const query = elements.globalSearchInput.value.trim();
+  const requestId = ++globalSearchRequest;
+
+  if (query.length < 2) {
+    closeGlobalSearch(true);
+    return;
+  }
+
+  try {
+    const response = await fetchJson(`/api/search?q=${encodeURIComponent(query)}`);
+    if (requestId !== globalSearchRequest) return;
+    renderGlobalSearchResults(response.results || [], query);
+  } catch (error) {
+    if (error.status === 401) showLogin();
+  }
+}
+
+function renderGlobalSearchResults(results, query) {
+  const container = elements.globalSearchResults;
+  container.innerHTML = "";
+
+  if (results.length === 0) {
+    const empty = document.createElement("p");
+    empty.className = "global-search__empty";
+    empty.textContent = `Aucun resultat pour "${query}".`;
+    container.append(empty);
+  }
+
+  results.forEach(({ module, record }) => {
+    const item = document.createElement("button");
+    item.type = "button";
+    item.className = "global-search__item";
+    item.dataset.result = "true";
+
+    const code = document.createElement("span");
+    code.className = "global-search__module";
+    code.textContent = MODULES[module]?.code || module;
+
+    const body = document.createElement("span");
+    body.className = "global-search__body";
+    const number = document.createElement("strong");
+    number.textContent = record.number;
+    const title = document.createElement("small");
+    title.textContent = `${record.title} · ${record.owner}`;
+    body.append(number, title);
+
+    item.append(code, body, createStatusPill(record.status));
+    item.addEventListener("click", () => {
+      closeGlobalSearch(true);
+      elements.globalSearchInput.value = "";
+      switchModule(module, { filters: { query: record.number.toLowerCase() } });
+    });
+    container.append(item);
+  });
+
+  container.hidden = false;
+}
+
+function closeGlobalSearch(clear = false) {
+  elements.globalSearchResults.hidden = true;
+  if (clear) elements.globalSearchResults.innerHTML = "";
+}
+
+/* ---------- Session ---------- */
 
 async function restoreSession() {
   try {
     const response = await fetchJson("/api/auth/me");
     state.currentUser = response.user;
     showApplication();
-    await loadDashboard();
+    await loadDashboard({ quiet: true });
   } catch {
     showLogin();
   }
@@ -270,8 +589,7 @@ async function handleLogin(event) {
     state.currentUser = response.user;
     elements.loginPassword.value = "";
     showApplication();
-    await loadDashboard();
-    renderPasswordWarning();
+    await loadDashboard({ quiet: true });
     showFeedback("Connexion reussie.");
   } catch (error) {
     showFeedback(error.message, "error", elements.authFeedback);
@@ -279,6 +597,7 @@ async function handleLogin(event) {
 }
 
 async function handleLogout() {
+  toggleUserMenu(false);
   try {
     await fetchJson("/api/auth/logout", { method: "POST" });
   } catch {}
@@ -288,21 +607,30 @@ async function handleLogout() {
   state.reusableRecords = [];
   state.ownerOptions = [];
   state.users = [];
+  state.summary = null;
+  closeAllDialogs();
   resetForm();
   elements.passwordForm.reset();
   showLogin();
 }
 
-async function loadDashboard() {
+/* ---------- Chargement des donnees ---------- */
+
+async function loadDashboard(options = {}) {
   try {
     await Promise.all([
       loadSettings(),
       loadRecords(),
-      loadUsersIfAllowed(),
+      loadSummary(),
     ]);
     renderCurrentUser();
     renderPasswordWarning();
-    showFeedback("Donnees synchronisees avec succes.");
+    if (!options.quiet) {
+      showFeedback("Donnees synchronisees avec succes.");
+    }
+    if (state.currentUser?.mustChangePassword) {
+      openDialog(elements.dialogs.password);
+    }
   } catch (error) {
     if (error.status === 401) {
       showLogin();
@@ -313,32 +641,40 @@ async function loadDashboard() {
 }
 
 async function loadSettings() {
-  const response = await fetchJson(buildModuleApiUrl("/api/settings"));
+  const moduleKey = state.currentModule;
+  const response = await fetchJson(buildModuleApiUrl("/api/settings", null, moduleKey));
+  if (moduleKey !== state.currentModule) return;
+
   state.settings.prefix = response.prefix;
+  state.settings.nextNumber = response.nextNumber;
+  state.settings.nextFreshSerial = Number(response.nextFreshSerial) || null;
   state.settings.usingReservedNumber = Boolean(response.usingReservedNumber);
   elements.prefixInput.value = response.prefix;
-  elements.numberPreview.textContent = response.nextNumber;
-  renderNumberUsageLabels();
+  renderStats();
   updateLiveNumber();
+  updateQuickReservePreview();
 }
 
 async function loadRecords(options = {}) {
+  const moduleKey = state.currentModule;
+  const filters = state.filters;
   const params = new URLSearchParams();
-  if (state.filters.query) params.set("search", state.filters.query);
-  if (state.filters.status !== "all") params.set("status", state.filters.status);
-  if (state.filters.owner !== "all") params.set("owner", state.filters.owner);
-  if (state.filters.year !== "all") params.set("year", state.filters.year);
+  if (filters.query) params.set("search", filters.query);
+  if (filters.status !== "all") params.set("status", filters.status);
+  if (filters.owner !== "all") params.set("owner", filters.owner);
+  if (filters.year !== "all") params.set("year", filters.year);
 
   try {
-    const response = await fetchJson(buildModuleApiUrl("/api/records", params));
+    const response = await fetchJson(buildModuleApiUrl("/api/records", params, moduleKey));
+    // Ignore une reponse arrivee apres un changement de module.
+    if (moduleKey !== state.currentModule) return;
+
     state.records = response.records;
     state.reusableRecords = response.reusableRecords || [];
     state.ownerOptions = response.owners || [];
     state.settings.prefix = response.prefix;
-    elements.prefixInput.value = response.prefix;
     state.lastSyncLabel = new Intl.DateTimeFormat("fr-FR", {
-      dateStyle: "short",
-      timeStyle: "medium",
+      timeStyle: "short",
     }).format(new Date());
     render();
   } catch (error) {
@@ -347,6 +683,14 @@ async function loadRecords(options = {}) {
     }
     throw error;
   }
+}
+
+async function loadSummary() {
+  const response = await fetchJson("/api/summary");
+  state.summary = response.modules || null;
+  renderModuleTabs();
+  renderStats();
+  renderStatusChips();
 }
 
 async function loadUsersIfAllowed() {
@@ -360,6 +704,12 @@ async function loadUsersIfAllowed() {
   state.users = response.users;
   renderUsers();
 }
+
+async function refreshAfterChange() {
+  await Promise.all([loadSettings(), loadRecords(), loadSummary()]);
+}
+
+/* ---------- Actions ---------- */
 
 async function handleSubmit(event) {
   event.preventDefault();
@@ -376,26 +726,27 @@ async function handleSubmit(event) {
   };
 
   try {
+    let message;
     if (state.editingId) {
       await fetchJson(buildModuleApiUrl(`/api/records/${state.editingId}`), {
         method: "PUT",
         body: JSON.stringify(payload),
       });
-      showFeedback("La fiche a ete mise a jour.");
+      message = "La fiche a ete mise a jour.";
     } else {
       const response = await fetchJson(buildModuleApiUrl("/api/records"), {
         method: "POST",
         body: JSON.stringify(payload),
       });
-      showFeedback(
-        response.usedReservedNumber
-          ? `La fiche a ete creee avec le numero non utilise ${response.record.number}.`
-          : "La fiche a ete creee.",
-      );
+      message = response.usedReservedNumber
+        ? `La fiche a ete creee avec le numero non utilise ${response.record.number}.`
+        : `La fiche ${response.record.number} a ete creee.`;
     }
 
     resetForm();
-    await Promise.all([loadSettings(), loadRecords()]);
+    closeDialog(elements.dialogs.record);
+    await refreshAfterChange();
+    showFeedback(message);
   } catch (error) {
     showFeedback(error.message, "error");
   }
@@ -420,8 +771,9 @@ async function handleQuickReserve(event) {
 
     elements.quickReserveCount.value = "1";
     clearQuickReserveSelections();
+    closeDialog(elements.dialogs.reserve);
+    await refreshAfterChange();
     updateQuickReservePreview();
-    await Promise.all([loadSettings(), loadRecords()]);
     showFeedback(
       response.selectedCount
         ? `${response.count} numero(s) reserve(s) : ${response.selectedCount} choisi(s) + ${response.generatedCount} nouveau(x).`
@@ -478,6 +830,7 @@ async function handleChangePassword(event) {
 
     state.currentUser = response.user;
     elements.passwordForm.reset();
+    closeDialog(elements.dialogs.password);
     renderCurrentUser();
     renderPasswordWarning();
     showFeedback("Mot de passe mis a jour avec succes.");
@@ -494,7 +847,8 @@ async function savePrefix() {
     });
     state.settings.prefix = response.prefix;
     elements.prefixInput.value = response.prefix;
-    await Promise.all([loadSettings(), loadRecords()]);
+    closeDialog(elements.dialogs.settings);
+    await refreshAfterChange();
     showFeedback(`Le prefixe ${getModuleConfig().code} a ete mis a jour.`);
   } catch (error) {
     showFeedback(error.message, "error");
@@ -509,20 +863,31 @@ async function deleteRecord(recordId) {
   try {
     await fetchJson(buildModuleApiUrl(`/api/records/${recordId}`), { method: "DELETE" });
     if (state.editingId === recordId) resetForm();
-    await Promise.all([loadSettings(), loadRecords()]);
+    await refreshAfterChange();
     showFeedback("La fiche a ete supprimee.");
   } catch (error) {
     showFeedback(error.message, "error");
   }
 }
 
+function setStatusFilter(status) {
+  state.filters.status = status;
+  elements.statusFilter.value = status;
+  renderStatusChips();
+  loadRecords({ silent: true }).catch(() => {});
+}
+
+/* ---------- Affichage ---------- */
+
 function showApplication() {
   elements.authScreen.hidden = true;
   elements.appShell.hidden = false;
   hideFeedback(elements.authFeedback);
+  applyFiltersToInputs();
 }
 
 function showLogin() {
+  closeAllDialogs();
   elements.appShell.hidden = true;
   elements.authScreen.hidden = false;
   elements.loginForm.reset();
@@ -533,12 +898,23 @@ function showLogin() {
 function renderCurrentUser() {
   if (!state.currentUser) return;
 
-  elements.currentUserName.textContent = `${state.currentUser.displayName} (${state.currentUser.username})`;
-  elements.currentUserRole.textContent = roleLabels[state.currentUser.role] || state.currentUser.role;
-  elements.adminPanel.hidden = !isAdmin();
+  const { displayName, username, role } = state.currentUser;
+  elements.currentUserName.textContent = displayName || username;
+  elements.currentUserName.title = username;
+  elements.currentUserRole.textContent = roleLabels[role] || role;
+  elements.userAvatar.textContent = getInitials(displayName || username);
+  elements.userMenuPanel.querySelectorAll("[data-admin-only]").forEach((item) => {
+    item.hidden = !isAdmin();
+  });
   elements.savePrefixButton.disabled = !isAdmin();
   elements.prefixInput.disabled = !isAdmin();
   setRecordFormAccess();
+}
+
+function getInitials(name) {
+  const parts = String(name || "?").replace(/[._-]+/g, " ").trim().split(/\s+/);
+  const initials = parts.length > 1 ? parts[0][0] + parts[parts.length - 1][0] : parts[0].slice(0, 2);
+  return initials.toUpperCase();
 }
 
 function setDefaultFormValues() {
@@ -566,6 +942,7 @@ function resetForm() {
 function render() {
   renderModuleChrome();
   renderStats();
+  renderStatusChips();
   renderOwnerFilter();
   renderYearFilter();
   renderReusableNumberOptions();
@@ -577,22 +954,74 @@ function render() {
   updateQuickReservePreview();
 }
 
-function renderStats() {
-  const currentYearRecords = state.records.filter((item) => Number(item.year) === CURRENT_YEAR);
-  const inReviewRecords = state.records.filter((item) => item.status === "in_review");
-  const nextNumber = getNextSuggestedNumber(state.settings.prefix);
+function renderModuleTabs() {
+  elements.moduleTabs.forEach((tab) => {
+    const moduleSummary = state.summary?.[tab.dataset.module];
+    const count = tab.querySelector("[data-count]");
+    const badge = tab.querySelector("[data-badge]");
+    const total = moduleSummary ? moduleSummary.total : "";
+    const inReview = moduleSummary?.byStatus?.in_review || 0;
 
-  elements.totalCount.textContent = String(state.records.length);
-  elements.yearCount.textContent = String(currentYearRecords.length);
-  elements.reviewCount.textContent = String(inReviewRecords.length);
+    count.textContent = String(total);
+    badge.textContent = String(inReview);
+    badge.hidden = inReview === 0;
+    tab.title = moduleSummary
+      ? `${MODULES[tab.dataset.module].code} : ${total} fiche(s), ${inReview} en validation`
+      : "";
+  });
+}
+
+function renderStats() {
+  const moduleSummary = state.summary?.[state.currentModule];
+  const total = moduleSummary ? moduleSummary.total : state.records.length;
+  const currentYear = moduleSummary
+    ? moduleSummary.currentYear
+    : state.records.filter((item) => Number(item.year) === CURRENT_YEAR).length;
+  const inReview = moduleSummary
+    ? moduleSummary.byStatus?.in_review || 0
+    : state.records.filter((item) => item.status === "in_review").length;
+  const nextNumber = state.settings.nextNumber || getNextSuggestedNumber(state.settings.prefix);
+
+  elements.totalCount.textContent = String(total);
+  elements.yearCount.textContent = String(currentYear);
+  elements.reviewCount.textContent = String(inReview);
+  elements.unusedCount.textContent = String(getReusableReservedRecords(state.settings.prefix).length);
   elements.nextNumber.textContent = nextNumber;
   elements.numberPreview.textContent = nextNumber;
   renderNumberUsageLabels();
 }
 
+function renderStatusChips() {
+  const moduleSummary = state.summary?.[state.currentModule];
+  const byStatus = moduleSummary?.byStatus || {};
+  const container = elements.statusChips;
+  container.innerHTML = "";
+
+  const chips = [["all", "Tous", moduleSummary?.total]];
+  STATUS_ORDER.forEach((status) => {
+    if (byStatus[status] || state.filters.status === status) {
+      chips.push([status, statusLabels[status], byStatus[status] || 0]);
+    }
+  });
+
+  chips.forEach(([status, label, count]) => {
+    const chip = document.createElement("button");
+    chip.type = "button";
+    chip.className = "status-chip";
+    chip.dataset.status = status;
+    chip.dataset.active = state.filters.status === status ? "true" : "false";
+    chip.textContent = count === undefined ? label : `${label} · ${count}`;
+    chip.addEventListener("click", () => setStatusFilter(status));
+    container.append(chip);
+  });
+}
+
 function renderYearFilter() {
   const years = [...new Set(state.records.map((item) => String(item.year)))].sort((a, b) => Number(b) - Number(a));
   const currentValue = state.filters.year;
+  if (currentValue !== "all" && !years.includes(currentValue)) {
+    years.push(currentValue);
+  }
 
   elements.yearFilter.innerHTML = '<option value="all">Toutes</option>';
   years.forEach((year) => {
@@ -602,12 +1031,7 @@ function renderYearFilter() {
     elements.yearFilter.append(option);
   });
 
-  if (years.includes(currentValue)) {
-    elements.yearFilter.value = currentValue;
-  } else {
-    state.filters.year = "all";
-    elements.yearFilter.value = "all";
-  }
+  elements.yearFilter.value = currentValue;
 }
 
 function renderOwnerFilter() {
@@ -658,14 +1082,19 @@ function renderTable() {
     const deleteButton = fragment.querySelector('[data-action="delete"]');
     editButton.addEventListener("click", () => startEditing(record.id));
     deleteButton.addEventListener("click", () => deleteRecord(record.id));
-    editButton.disabled = !canEdit();
+    editButton.disabled = !canEdit() || Boolean(state.currentUser?.mustChangePassword);
     deleteButton.disabled = !isAdmin();
+    deleteButton.hidden = !isAdmin();
 
     elements.recordsBody.append(fragment);
   });
 
+  const hasFilters = state.filters.query || state.filters.status !== "all"
+    || state.filters.owner !== "all" || state.filters.year !== "all";
   elements.emptyState.hidden = state.records.length > 0;
-  elements.emptyState.textContent = getModuleConfig().emptyLabel;
+  elements.emptyState.textContent = hasFilters
+    ? "Aucune fiche ne correspond a la recherche ou aux filtres."
+    : getModuleConfig().emptyLabel;
 }
 
 function renderUsers() {
@@ -699,6 +1128,8 @@ async function resetUserPassword(user) {
     showFeedback(
       `Mot de passe temporaire pour ${user.username} : ${response.temporaryPassword}`,
       "success",
+      undefined,
+      { persistent: true },
     );
   } catch (error) {
     showFeedback(error.message, "error");
@@ -714,6 +1145,7 @@ function startEditing(recordId) {
   state.editingId = record.id;
   elements.formTitle.textContent = `Modifier ${record.number}`;
   elements.submitButton.textContent = "Mettre a jour la fiche";
+  elements.resetButton.textContent = "Annuler";
   elements.fields.title.value = record.title;
   elements.fields.year.value = String(record.year);
   elements.fields.createdAt.value = record.createdAt;
@@ -724,7 +1156,8 @@ function startEditing(recordId) {
   elements.reusableNumberField.hidden = true;
   elements.reusableNumberSelect.value = "";
   updateLiveNumber();
-  window.scrollTo({ top: 0, behavior: "smooth" });
+  openDialog(elements.dialogs.record);
+  elements.fields.title.focus();
 }
 
 function updateLiveNumber() {
@@ -738,6 +1171,7 @@ function updateLiveNumber() {
     }
   }
 
+  elements.resetButton.textContent = "Reinitialiser";
   elements.liveNumber.textContent = getNextSuggestedNumber(state.settings.prefix, getSelectedReusableRecordId());
   renderNumberUsageLabels();
 }
@@ -790,6 +1224,11 @@ function getReusableReservedRecord(prefix, excludedId = null) {
 }
 
 function getNextFreshSerial(prefix, excludedId = null) {
+  // Le serveur connait le vrai prochain numero, meme quand la liste est filtree.
+  if (state.settings.nextFreshSerial && prefix === state.settings.prefix) {
+    return state.settings.nextFreshSerial;
+  }
+
   const serials = state.records
     .filter((item) => item.prefix === prefix && item.id !== excludedId)
     .map((item) => Number(item.serial))
@@ -897,7 +1336,9 @@ function renderNumberUsageLabels() {
 
   elements.numberPreviewLabel.textContent = usingReserved ? "Numero non utilise disponible :" : "Prochain numero :";
   elements.nextNumberLabel.textContent = usingReserved ? "Numero non utilise" : "Prochain numero";
-  elements.liveNumberLabel.textContent = usingReserved ? "Numero non utilise" : "Numero prevu";
+  if (!state.editingId) {
+    elements.liveNumberLabel.textContent = usingReserved ? "Numero non utilise" : "Numero prevu";
+  }
 }
 
 function createStatusPill(status) {
@@ -944,27 +1385,34 @@ function formatDate(value) {
 
 function updateSyncStatus() {
   elements.syncStatus.textContent = state.lastSyncLabel
-    ? `Derniere synchronisation : ${state.lastSyncLabel}`
+    ? `Synchronise a ${state.lastSyncLabel}`
     : "Connexion a la base en cours...";
 }
 
 function renderPasswordWarning() {
-  if (state.currentUser?.mustChangePassword) {
-    showFeedback(
-      "Votre mot de passe a ete reinitialise. Merci de le changer avant de continuer.",
-      "error",
-      elements.passwordWarning,
-    );
-    return;
-  }
-
-  hideFeedback(elements.passwordWarning);
+  elements.passwordWarning.hidden = !state.currentUser?.mustChangePassword;
 }
 
-function showFeedback(message, variant = "success", target = elements.feedback) {
-  target.hidden = false;
-  target.dataset.variant = variant;
-  target.textContent = message;
+/**
+ * Affiche un message. Si une fenetre est ouverte, le message s'affiche dans la fenetre.
+ * Les messages de succes dans la page disparaissent seuls apres quelques secondes.
+ */
+function showFeedback(message, variant = "success", target = undefined, options = {}) {
+  const activeDialog = getOpenDialog();
+  const resolvedTarget = target
+    || activeDialog?.querySelector("[data-dialog-feedback]")
+    || elements.feedback;
+
+  resolvedTarget.hidden = false;
+  resolvedTarget.dataset.variant = variant;
+  resolvedTarget.textContent = message;
+
+  if (resolvedTarget === elements.feedback) {
+    window.clearTimeout(feedbackTimer);
+    if (variant === "success" && !options.persistent) {
+      feedbackTimer = window.setTimeout(() => hideFeedback(elements.feedback), 6000);
+    }
+  }
 }
 
 function hideFeedback(target) {
@@ -1018,6 +1466,10 @@ function setRecordFormAccess() {
   elements.resetButton.disabled = !enabled;
   elements.quickReserveCount.disabled = !enabled;
   elements.quickReserveButton.disabled = !enabled;
+  elements.newRecordButton.disabled = !enabled;
+  elements.openReserveButton.disabled = !enabled;
+  elements.newRecordButton.hidden = !canEdit();
+  elements.openReserveButton.hidden = !canEdit();
 }
 
 function escapeCsvCell(value) {
@@ -1026,11 +1478,11 @@ function escapeCsvCell(value) {
 }
 
 function canEdit() {
-  return state.currentUser && ["admin", "editor"].includes(state.currentUser.role);
+  return Boolean(state.currentUser && ["admin", "editor"].includes(state.currentUser.role));
 }
 
 function isAdmin() {
-  return state.currentUser && state.currentUser.role === "admin";
+  return Boolean(state.currentUser && state.currentUser.role === "admin");
 }
 
 async function fetchJson(url, options = {}) {

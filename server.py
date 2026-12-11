@@ -988,6 +988,48 @@ def list_unused_records(connection: DBConnection, module: str, prefix: str) -> l
     return [serialize_record(row) for row in rows]
 
 
+def summarize_modules(connection: DBConnection, current_year: int) -> dict[str, dict[str, object]]:
+    summary: dict[str, dict[str, object]] = {}
+    for module_name, table_name in MODULE_TABLES.items():
+        rows = db_fetchall(
+            connection,
+            f"SELECT status, COUNT(*) AS count FROM {table_name} GROUP BY status",
+        )
+        by_status = {str(row["status"]): int(row["count"]) for row in rows}
+        year_row = db_fetchone(
+            connection,
+            f"SELECT COUNT(*) AS count FROM {table_name} WHERE year = ?",
+            (current_year,),
+        )
+        summary[module_name] = {
+            "total": sum(by_status.values()),
+            "currentYear": int(year_row["count"]),
+            "byStatus": by_status,
+        }
+    return summary
+
+
+def search_all_modules(connection: DBConnection, query: str, limit_per_module: int = 8) -> list[dict[str, object]]:
+    pattern = f"%{query.strip().lower()}%"
+    results: list[dict[str, object]] = []
+    for module_name, table_name in MODULE_TABLES.items():
+        rows = db_fetchall(
+            connection,
+            f"""
+            SELECT id, prefix, year, serial, number, title, department, owner, status, created_at, notes,
+                   updated_at, created_by, updated_by
+            FROM {table_name}
+            WHERE LOWER(number || ' ' || title || ' ' || department || ' ' || owner) LIKE ?
+            ORDER BY id DESC
+            LIMIT {int(limit_per_module)}
+            """,
+            (pattern,),
+        )
+        for row in rows:
+            results.append({"module": module_name, "record": serialize_record(row)})
+    return results
+
+
 def list_users(connection: DBConnection) -> list[dict[str, object]]:
     if using_postgres():
         sql = """
@@ -1310,6 +1352,16 @@ class QualityRequestHandler(BaseHTTPRequestHandler):
                     self.api_update_settings(parsed)
                     return
 
+            if parsed.path == "/api/summary" and self.command == "GET":
+                self.require_auth()
+                self.api_summary()
+                return
+
+            if parsed.path == "/api/search" and self.command == "GET":
+                self.require_auth()
+                self.api_search(parsed)
+                return
+
             if parsed.path == "/api/records":
                 if self.command == "GET":
                     self.require_auth()
@@ -1432,6 +1484,7 @@ class QualityRequestHandler(BaseHTTPRequestHandler):
         with get_connection() as connection:
             prefix = get_prefix(connection, module)
             next_number, using_reserved_number = get_next_record_number(connection, module, prefix)
+            next_fresh_serial = next_serial(connection, module, prefix)
 
         self.send_json(
             {
@@ -1439,9 +1492,27 @@ class QualityRequestHandler(BaseHTTPRequestHandler):
                 "prefix": prefix,
                 "currentYear": current_year,
                 "nextNumber": next_number,
+                "nextFreshSerial": next_fresh_serial,
                 "usingReservedNumber": using_reserved_number,
             }
         )
+
+    def api_summary(self) -> None:
+        with get_connection() as connection:
+            modules = summarize_modules(connection, datetime.now().year)
+
+        self.send_json({"modules": modules})
+
+    def api_search(self, parsed) -> None:
+        query = parse_qs(parsed.query).get("q", [""])[0].strip()
+        if len(query) < 2:
+            self.send_json({"results": []})
+            return
+
+        with get_connection() as connection:
+            results = search_all_modules(connection, query)
+
+        self.send_json({"results": results})
 
     def api_update_settings(self, parsed) -> None:
         module = self.get_requested_module(parsed)
