@@ -1634,3 +1634,83 @@ body.modal-open {
     word-break: break-all;
   }
 }
+
+/* Liste affichee par lots */
+.load-more {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 14px;
+  margin-top: 18px;
+  color: var(--muted);
+  font-weight: 600;
+}
+
+/* "hidden" laissait la carte defiler a l'interieur et couper son titre. */
+.card {
+  overflow: clip;
+}
+
+/* Hauteur reelle de l'ecran, barre d'adresse du telephone comprise. */
+@supports (height: 100dvh) {
+  .dialog {
+    max-height: calc(100dvh - 40px);
+  }
+}
+
+@media (max-width: 760px) {
+  .module-head__actions {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .module-head__actions > .button {
+    padding: 12px 8px;
+    font-size: 0.9rem;
+  }
+
+  .records-card .filters {
+    grid-template-columns: 1fr 1fr;
+    gap: 12px;
+  }
+
+  .records-card .filters .field {
+    min-width: 0;
+  }
+
+  .records-card .filters .field:last-child {
+    grid-column: 1 / -1;
+  }
+
+  /* "Cree par" / "Par" sous la valeur, et non a cote. */
+  #records-body td:has(.record-meta) {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 2px 12px;
+    text-align: right;
+  }
+
+  #records-body .record-meta {
+    grid-column: 2;
+    margin-top: 0;
+  }
+
+  #records-body .actions-cell,
+  #users-body .actions-cell {
+    min-width: 0;
+    padding-right: 0;
+  }
+
+  #records-body .actions-cell::before,
+  #users-body .actions-cell::before {
+    display: none;
+  }
+
+  #records-body .actions-cell .button,
+  #users-body .actions-cell .button {
+    flex: 1 1 auto;
+    min-height: 42px;
+  }
+}

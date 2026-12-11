@@ -48,6 +48,8 @@ const MODULES = {
 };
 const MODULE_KEYS = Object.keys(MODULES);
 const DEFAULT_MODULE_KEY = "itn";
+// Nombre de fiches dessinees a la fois : tout afficher bloque les telephones.
+const ROWS_PER_PAGE = 50;
 
 function createDefaultFilters() {
   return { query: "", status: "all", owner: "all", year: "all" };
@@ -56,6 +58,8 @@ function createDefaultFilters() {
 const state = {
   currentModule: getModuleFromPath(),
   records: [],
+  visibleRows: ROWS_PER_PAGE,
+  recordsStamp: null,
   reusableRecords: [],
   ownerOptions: [],
   users: [],
@@ -156,6 +160,9 @@ const elements = {
   recordsBody: document.querySelector("#records-body"),
   rowTemplate: document.querySelector("#row-template"),
   emptyState: document.querySelector("#empty-state"),
+  loadMore: document.querySelector("#load-more"),
+  loadMoreText: document.querySelector("#load-more-text"),
+  loadMoreButton: document.querySelector("#load-more-button"),
   exportButton: document.querySelector("#export-button"),
   searchInput: document.querySelector("#search-input"),
   statusFilter: document.querySelector("#status-filter"),
@@ -196,6 +203,8 @@ const elements = {
 let feedbackTimer = null;
 let globalSearchTimer = null;
 let globalSearchRequest = 0;
+let searchTimer = null;
+let recordsRequest = 0;
 
 initialize();
 
@@ -304,9 +313,8 @@ function initialize() {
   bindEvents();
   restoreSession();
   window.setInterval(() => {
-    if (state.currentUser && !isAnyDialogOpen()) {
-      loadRecords({ silent: true }).catch(() => {});
-      loadSummary().catch(() => {});
+    if (state.currentUser && !isAnyDialogOpen() && !document.hidden) {
+      refreshIfChanged().catch(() => {});
     }
   }, 30000);
 }
@@ -353,10 +361,19 @@ function bindEvents() {
   // Filtres de la liste.
   elements.searchInput.addEventListener("input", (event) => {
     state.filters.query = event.target.value.trim().toLowerCase();
-    loadRecords({ silent: true }).catch(() => {});
+    window.clearTimeout(searchTimer);
+    searchTimer = window.setTimeout(() => {
+      loadRecords({ silent: true }).catch(() => {});
+    }, 250);
   });
   elements.statusFilter.addEventListener("change", (event) => setStatusFilter(event.target.value));
   elements.clearFiltersButton.addEventListener("click", clearFilters);
+  elements.loadMoreButton.addEventListener("click", () => {
+    const firstNewRow = state.visibleRows;
+    state.visibleRows += ROWS_PER_PAGE;
+    appendRows(firstNewRow);
+    renderLoadMore();
+  });
   elements.ownerFilter.addEventListener("change", (event) => {
     state.filters.owner = event.target.value;
     loadRecords({ silent: true }).catch(() => {});
@@ -685,6 +702,8 @@ async function loadSettings() {
 async function loadRecords(options = {}) {
   const moduleKey = state.currentModule;
   const filters = state.filters;
+  const requestId = ++recordsRequest;
+  const stamp = getModuleStamp(moduleKey);
   const params = new URLSearchParams();
   if (filters.query) params.set("search", filters.query);
   if (filters.status !== "all") params.set("status", filters.status);
@@ -693,16 +712,21 @@ async function loadRecords(options = {}) {
 
   try {
     const response = await fetchJson(buildModuleApiUrl("/api/records", params, moduleKey));
-    // Ignore une reponse arrivee apres un changement de module.
-    if (moduleKey !== state.currentModule) return;
+    // Ignore une reponse depassee (changement de module ou recherche plus recente).
+    if (moduleKey !== state.currentModule || requestId !== recordsRequest) return;
 
+    // Une nouvelle liste repart du debut ; une simple actualisation garde les fiches deja ouvertes.
+    const listKey = `${moduleKey}?${params}`;
+    if (listKey !== state.listKey) {
+      state.listKey = listKey;
+      state.visibleRows = ROWS_PER_PAGE;
+    }
+    state.recordsStamp = stamp;
     state.records = response.records;
     state.reusableRecords = response.reusableRecords || [];
     state.ownerOptions = response.owners || [];
     state.settings.prefix = response.prefix;
-    state.lastSyncLabel = new Intl.DateTimeFormat("fr-FR", {
-      timeStyle: "short",
-    }).format(new Date());
+    updateLastSyncLabel();
     render();
   } catch (error) {
     if (!options.silent) {
@@ -710,6 +734,27 @@ async function loadRecords(options = {}) {
     }
     throw error;
   }
+}
+
+// Change des qu'une fiche du module est creee, modifiee ou supprimee.
+function getModuleStamp(moduleKey) {
+  const moduleSummary = state.summary?.[moduleKey];
+  return moduleSummary ? JSON.stringify(moduleSummary) : null;
+}
+
+// Actualisation automatique : ne recharge la liste que si elle a change.
+async function refreshIfChanged() {
+  await loadSummary();
+  if (state.recordsStamp === null || getModuleStamp(state.currentModule) !== state.recordsStamp) {
+    await Promise.all([loadSettings(), loadRecords({ silent: true })]);
+    return;
+  }
+  updateLastSyncLabel();
+  updateSyncStatus();
+}
+
+function updateLastSyncLabel() {
+  state.lastSyncLabel = new Intl.DateTimeFormat("fr-FR", { timeStyle: "short" }).format(new Date());
 }
 
 async function loadSummary() {
@@ -1169,8 +1214,26 @@ function renderOwnerFilter() {
 
 function renderTable() {
   elements.recordsBody.innerHTML = "";
+  appendRows(0);
+  renderLoadMore();
 
-  state.records.forEach((record) => {
+  const hasFilters = hasActiveFilters();
+  renderResultsCount();
+  elements.emptyState.hidden = state.records.length > 0;
+  elements.emptyState.textContent = hasFilters
+    ? "Aucune fiche ne correspond à la recherche ou aux filtres."
+    : getModuleConfig().emptyLabel;
+}
+
+function renderLoadMore() {
+  const total = state.records.length;
+  const shown = Math.min(state.visibleRows, total);
+  elements.loadMore.hidden = shown >= total;
+  elements.loadMoreText.textContent = `${shown} fiches affichées sur ${total}`;
+}
+
+function appendRows(start) {
+  state.records.slice(start, state.visibleRows).forEach((record) => {
     const fragment = elements.rowTemplate.content.cloneNode(true);
     const cells = fragment.querySelectorAll("td");
     cells[0].textContent = record.number;
@@ -1201,13 +1264,6 @@ function renderTable() {
 
     elements.recordsBody.append(fragment);
   });
-
-  const hasFilters = hasActiveFilters();
-  renderResultsCount();
-  elements.emptyState.hidden = state.records.length > 0;
-  elements.emptyState.textContent = hasFilters
-    ? "Aucune fiche ne correspond à la recherche ou aux filtres."
-    : getModuleConfig().emptyLabel;
 }
 
 function renderResultsCount() {
@@ -1216,7 +1272,7 @@ function renderResultsCount() {
   const filtered = hasActiveFilters();
   const plural = shown > 1 ? "s" : "";
 
-  let text = `${shown} fiche${plural} affichée${plural}`;
+  let text = `${shown} fiche${plural} trouvée${plural}`;
   if (filtered && typeof total === "number") {
     text += ` sur ${total}`;
   }

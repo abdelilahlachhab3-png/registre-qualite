@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import gzip
 import hashlib
 import json
 import mimetypes
@@ -993,7 +994,7 @@ def summarize_modules(connection: DBConnection, current_year: int) -> dict[str, 
     for module_name, table_name in MODULE_TABLES.items():
         rows = db_fetchall(
             connection,
-            f"SELECT status, COUNT(*) AS count FROM {table_name} GROUP BY status",
+            f"SELECT status, COUNT(*) AS count FROM {table_name} GROUP BY status ORDER BY status",
         )
         by_status = {str(row["status"]): int(row["count"]) for row in rows}
         year_row = db_fetchone(
@@ -1001,10 +1002,12 @@ def summarize_modules(connection: DBConnection, current_year: int) -> dict[str, 
             f"SELECT COUNT(*) AS count FROM {table_name} WHERE year = ?",
             (current_year,),
         )
+        updated_row = db_fetchone(connection, f"SELECT MAX(updated_at) AS last_updated FROM {table_name}")
         summary[module_name] = {
             "total": sum(by_status.values()),
             "currentYear": int(year_row["count"]),
             "byStatus": by_status,
+            "lastUpdated": updated_row["last_updated"] or "",
         }
     return summary
 
@@ -2045,8 +2048,15 @@ class QualityRequestHandler(BaseHTTPRequestHandler):
         headers: list[tuple[str, str]] | None = None,
     ) -> None:
         data = json.dumps(payload).encode("utf-8")
+        # La liste complete des fiches pese plusieurs Mo : compression pour les telephones.
+        compress = len(data) > 1024 and "gzip" in self.headers.get("Accept-Encoding", "").lower()
+        if compress:
+            data = gzip.compress(data, compresslevel=5)
         self.send_response(status)
         self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Vary", "Accept-Encoding")
+        if compress:
+            self.send_header("Content-Encoding", "gzip")
         self.send_header("Content-Length", str(len(data)))
         for header_name, header_value in headers or []:
             self.send_header(header_name, header_value)
