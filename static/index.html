@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Registre Qualite</title>
+  <title>Registre Qualité</title>
   <link rel="stylesheet" href="/styles.css">
 </head>
 <body>
@@ -13,18 +13,18 @@
   <section id="auth-screen" class="auth-screen">
       <div class="auth-card">
       <div class="auth-card__intro">
-        <p class="eyebrow">Registre qualite</p>
-        <h1>Pilotez les numeros de fiche qualite dans un espace securise</h1>
+        <p class="eyebrow">Registre qualité</p>
+        <h1>Pilotez les numéros de fiche qualité dans un espace sécurisé</h1>
         <p>
-          Connectez-vous pour centraliser la numerotation, suivre l'etat des fiches
-          et garder un historique fiable pour toute l'equipe qualite.
+          Connectez-vous pour centraliser la numérotation, suivre l'état des fiches
+          et garder un historique fiable pour toute l'équipe qualité.
         </p>
       </div>
 
       <form id="login-form" class="auth-form">
         <div>
           <h2>Connexion</h2>
-          <p class="auth-hint">Compte de demonstration initial : `admin` / `admin1234`</p>
+          <p class="auth-hint">Compte de démonstration initial : `admin` / `admin1234`</p>
         </div>
 
         <label class="field">
@@ -47,7 +47,7 @@
     <header class="app-header">
       <div class="topbar">
         <div class="brand">
-          <h2>Registre Qualite</h2>
+          <h2>Registre Qualité</h2>
         </div>
 
         <nav class="module-tabs" aria-label="Modules de suivi">
@@ -69,16 +69,16 @@
             <span id="user-avatar" class="user-menu__avatar">?</span>
             <span class="user-menu__identity">
               <strong id="current-user-name">Utilisateur</strong>
-              <small id="current-user-role">Role</small>
+              <small id="current-user-role">Rôle</small>
             </span>
             <span class="user-menu__caret">&#9662;</span>
           </button>
           <div id="user-menu-panel" class="user-menu__panel" hidden>
             <button type="button" data-menu-action="password"><span class="user-menu__icon" aria-hidden="true">&#128273;</span><span>Changer mon mot de passe</span></button>
-            <button type="button" data-menu-action="users" data-admin-only><span class="user-menu__icon" aria-hidden="true">&#128101;</span><span>Utilisateurs et acc&egrave;s</span></button>
-            <button type="button" data-menu-action="settings"><span class="user-menu__icon" aria-hidden="true">&#9881;&#65039;</span><span>Param&egrave;tres de num&eacute;rotation</span></button>
+            <button type="button" data-menu-action="users" data-admin-only><span class="user-menu__icon" aria-hidden="true">&#128101;</span><span>Utilisateurs et accès</span></button>
+            <button type="button" data-menu-action="settings"><span class="user-menu__icon" aria-hidden="true">&#9881;&#65039;</span><span>Paramètres de numérotation</span></button>
             <hr>
-            <button id="logout-button" type="button" class="user-menu__danger"><span class="user-menu__icon" aria-hidden="true">&#8617;</span><span>D&eacute;connexion</span></button>
+            <button id="logout-button" type="button" class="user-menu__danger"><span class="user-menu__icon" aria-hidden="true">&#8617;</span><span>Déconnexion</span></button>
           </div>
         </div>
       </div>
@@ -86,7 +86,7 @@
 
     <main class="page-shell">
       <div id="password-warning" class="banner" hidden>
-        <span>Votre mot de passe a ete reinitialise. Merci de le changer avant de continuer.</span>
+        <span>Votre mot de passe a été réinitialisé. Merci de le changer avant de continuer.</span>
         <button id="password-warning-button" class="button button--tiny button--primary" type="button">Changer maintenant</button>
       </div>
 
@@ -95,18 +95,18 @@
           <p id="module-eyebrow" class="eyebrow">Suivi ITN</p>
           <h1 id="module-title">Registre des fiches ITN</h1>
           <div class="module-head__meta">
-            <span class="module-head__next"><span id="next-number-label">Prochain numero</span><strong id="next-number">-</strong></span>
+            <span class="module-head__next"><span id="next-number-label">Prochain numéro</span><strong id="next-number">-</strong></span>
             <span><span>Total</span><strong id="total-count">0</strong></span>
-            <span><span>Cette annee</span><strong id="year-count">0</strong></span>
+            <span><span>Cette année</span><strong id="year-count">0</strong></span>
             <span><span>En validation</span><strong id="review-count">0</strong></span>
-            <span><span>Non utilises</span><strong id="unused-count">0</strong></span>
+            <span><span>Non utilisés</span><strong id="unused-count">0</strong></span>
           </div>
         </div>
         <div class="module-head__actions">
           <button id="new-record-button" class="button button--light" type="button">+ Nouvelle fiche</button>
-          <button id="open-reserve-button" class="button button--outline-light" type="button">Reserver des numeros</button>
+          <button id="open-reserve-button" class="button button--outline-light" type="button">Réserver des numéros</button>
           <div class="module-head__sync">
-            <span id="sync-status">Connexion a la base en cours...</span>
+            <span id="sync-status">Connexion à la base en cours...</span>
             <button id="refresh-button" class="button button--tiny button--outline-light" type="button" title="Actualiser">&#8635; Actualiser</button>
           </div>
         </div>
@@ -115,7 +115,7 @@
       <section class="card records-card">
         <div class="card__header">
           <div>
-            <p class="panel-label">Registre partage</p>
+            <p class="panel-label">Registre partagé</p>
             <h2 id="records-title">Liste des fiches ITN</h2>
           </div>
           <button id="export-button" class="button button--secondary" type="button">Exporter CSV</button>
@@ -124,7 +124,7 @@
         <div class="filters">
           <label class="field">
             <span>Recherche</span>
-            <input id="search-input" type="search" placeholder="Numero, intitule, service, responsable">
+            <input id="search-input" type="search" placeholder="Numéro, intitulé, service, responsable">
           </label>
 
           <label class="field">
@@ -133,10 +133,10 @@
               <option value="all">Tous</option>
               <option value="draft">Brouillon</option>
               <option value="in_review">En validation</option>
-              <option value="approved">Validee</option>
-              <option value="reserved">Reservee</option>
-              <option value="unused">Non utilise</option>
-              <option value="archived">Archivee</option>
+              <option value="approved">Validée</option>
+              <option value="reserved">Réservée</option>
+              <option value="unused">Non utilisé</option>
+              <option value="archived">Archivée</option>
             </select>
           </label>
 
@@ -148,7 +148,7 @@
           </label>
 
           <label class="field">
-            <span>Annee</span>
+            <span>Année</span>
             <select id="year-filter">
               <option value="all">Toutes</option>
             </select>
@@ -168,12 +168,12 @@
           <table>
             <thead>
               <tr>
-                <th>Numero</th>
-                <th>Intitule</th>
+                <th>Numéro</th>
+                <th>Intitulé</th>
                 <th>Service</th>
                 <th>Responsable</th>
                 <th>Statut</th>
-                <th>Mise a jour</th>
+                <th>Mise à jour</th>
                 <th>Actions</th>
               </tr>
             </thead>
@@ -182,7 +182,7 @@
         </div>
 
         <div id="empty-state" class="empty-state">
-          Aucun numero ITN enregistre. Reservez des codes ou creez la premiere fiche pour lancer la numerotation.
+          Aucun numéro ITN enregistré. Réservez des codes ou créez la première fiche pour lancer la numérotation.
         </div>
       </section>
     </main>
@@ -199,25 +199,25 @@
 
       <div class="feedback" data-dialog-feedback hidden></div>
 
-      <form id="record-form" class="form-grid">
+      <form id="record-form" class="form-grid dialog__body">
         <label class="field field--full">
-          <span>Intitule de la fiche</span>
-          <input id="title" name="title" type="text" required placeholder="Procedure de controle des lots">
+          <span>Intitulé de la fiche</span>
+          <input id="title" name="title" type="text" required placeholder="Procédure de contrôle des lots">
         </label>
 
         <label class="field">
-          <span>Annee</span>
+          <span>Année</span>
           <input id="year" name="year" type="number" min="2000" max="2100" required>
         </label>
 
         <label class="field">
-          <span>Date de creation</span>
+          <span>Date de création</span>
           <input id="created-at" name="createdAt" type="date" required>
         </label>
 
         <label class="field">
           <span>Service</span>
-          <input id="department" name="department" type="text" required placeholder="Mecanique">
+          <input id="department" name="department" type="text" required placeholder="Mécanique">
         </label>
 
         <label class="field">
@@ -230,32 +230,32 @@
           <select id="status" name="status">
             <option value="draft">Brouillon</option>
             <option value="in_review">En validation</option>
-            <option value="approved">Validee</option>
-            <option value="reserved">Reservee</option>
-            <option value="unused">Non utilise</option>
-            <option value="archived">Archivee</option>
+            <option value="approved">Validée</option>
+            <option value="reserved">Réservée</option>
+            <option value="unused">Non utilisé</option>
+            <option value="archived">Archivée</option>
           </select>
         </label>
 
         <label id="reusable-number-field" class="field field--full" hidden>
-          <span>Numeros non utilises disponibles</span>
+          <span>Numéros non utilisés disponibles</span>
           <select id="reusable-number-select">
-            <option value="">Selectionner un numero non utilise</option>
+            <option value="">Sélectionner un numéro non utilisé</option>
           </select>
         </label>
 
         <label class="field field--full">
           <span>Notes</span>
-          <textarea id="notes" name="notes" rows="3" placeholder="Commentaires, reference documentaire, remarques..."></textarea>
+          <textarea id="notes" name="notes" rows="3" placeholder="Commentaires, référence documentaire, remarques..."></textarea>
         </label>
 
         <div class="form-actions field--full">
           <div class="number-badge">
-            <span id="live-number-label">Numero prevu</span>
+            <span id="live-number-label">Numéro prévu</span>
             <strong id="live-number">-</strong>
           </div>
           <div class="form-actions__buttons">
-            <button id="reset-form" class="button button--ghost" type="button">Reinitialiser</button>
+            <button id="reset-form" class="button button--ghost" type="button">Réinitialiser</button>
             <button id="submit-button" class="button button--primary" type="submit">Enregistrer la fiche</button>
           </div>
         </div>
@@ -266,35 +266,35 @@
     <dialog id="reserve-dialog" class="dialog dialog--narrow">
       <div class="dialog__header">
         <div>
-          <p class="panel-label">Reservation rapide</p>
-          <h2 id="reserve-title">Generer plusieurs numeros ITN</h2>
+          <p class="panel-label">Réservation rapide</p>
+          <h2 id="reserve-title">Générer plusieurs numéros ITN</h2>
         </div>
         <button class="dialog__close" type="button" data-close-dialog aria-label="Fermer">&times;</button>
       </div>
 
       <div class="feedback" data-dialog-feedback hidden></div>
 
-      <form id="quick-reserve-form" class="form-grid">
+      <form id="quick-reserve-form" class="form-grid dialog__body">
         <label class="field field--full">
           <span>Nombre de codes</span>
           <input id="quick-reserve-count" type="number" min="1" max="200" step="1" value="1" required>
         </label>
 
         <div id="quick-reserve-preferred-field" class="field field--full" hidden>
-          <span>Numeros non utilises preferes</span>
+          <span>Numéros non utilisés préférés</span>
           <div id="quick-reserve-preferred-list" class="checkbox-list"></div>
         </div>
 
         <div class="field field--full">
-          <span>Apercu</span>
+          <span>Aperçu</span>
           <div class="number-badge">
             <strong id="quick-reserve-preview">-</strong>
           </div>
         </div>
 
         <div class="field--full form-actions">
-          <p class="hint">L'application reserve automatiquement les numeros dans le registre.</p>
-          <button id="quick-reserve-button" class="button button--primary" type="submit">Reserver les numeros</button>
+          <p class="hint">L'application réserve automatiquement les numéros dans le registre.</p>
+          <button id="quick-reserve-button" class="button button--primary" type="submit">Réserver les numéros</button>
         </div>
       </form>
     </dialog>
@@ -303,7 +303,7 @@
     <dialog id="password-dialog" class="dialog dialog--narrow">
       <div class="dialog__header">
         <div>
-          <p class="panel-label">Mon acces</p>
+          <p class="panel-label">Mon accès</p>
           <h2>Changer mon mot de passe</h2>
         </div>
         <button class="dialog__close" type="button" data-close-dialog aria-label="Fermer">&times;</button>
@@ -311,7 +311,7 @@
 
       <div class="feedback" data-dialog-feedback hidden></div>
 
-      <form id="password-form" class="form-grid">
+      <form id="password-form" class="form-grid dialog__body">
         <label class="field field--full">
           <span>Mot de passe actuel</span>
           <input id="current-password" type="password" required autocomplete="current-password" placeholder="Mot de passe actuel">
@@ -319,7 +319,7 @@
 
         <label class="field">
           <span>Nouveau mot de passe</span>
-          <input id="new-password" type="password" required autocomplete="new-password" placeholder="Minimum 8 caracteres">
+          <input id="new-password" type="password" required autocomplete="new-password" placeholder="Minimum 8 caractères">
         </label>
 
         <label class="field">
@@ -328,8 +328,8 @@
         </label>
 
         <div class="field--full form-actions">
-          <p class="hint">Utilisez un mot de passe fort et different du mot de passe temporaire.</p>
-          <button class="button button--primary" type="submit">Mettre a jour</button>
+          <p class="hint">Utilisez un mot de passe fort et différent du mot de passe temporaire.</p>
+          <button class="button button--primary" type="submit">Mettre à jour</button>
         </div>
       </form>
     </dialog>
@@ -339,22 +339,22 @@
       <div class="dialog__header">
         <div>
           <p class="panel-label">Administration</p>
-          <h2 id="settings-title">Parametres de numerotation ITN</h2>
+          <h2 id="settings-title">Paramètres de numérotation ITN</h2>
         </div>
         <button class="dialog__close" type="button" data-close-dialog aria-label="Fermer">&times;</button>
       </div>
 
       <div class="feedback" data-dialog-feedback hidden></div>
 
-      <div class="form-grid">
+      <div class="form-grid dialog__body">
         <label class="field field--full">
-          <span>Prefixe du module</span>
+          <span>Préfixe du module</span>
           <input id="prefix-input" type="text" maxlength="32" placeholder="QT230201-GSS-QA-ITN-01417">
         </label>
 
         <div class="field--full form-actions">
           <p class="hint">
-            <span id="number-preview-label">Prochain numero :</span> <strong id="number-preview">-</strong>
+            <span id="number-preview-label">Prochain numéro :</span> <strong id="number-preview">-</strong>
           </p>
           <button id="save-prefix" class="button button--primary" type="button">Enregistrer</button>
         </div>
@@ -366,14 +366,16 @@
       <div class="dialog__header">
         <div>
           <p class="panel-label">Administration</p>
-          <h2>Utilisateurs et acces</h2>
+          <h2>Utilisateurs et accès</h2>
         </div>
         <button class="dialog__close" type="button" data-close-dialog aria-label="Fermer">&times;</button>
       </div>
 
       <div class="feedback" data-dialog-feedback hidden></div>
 
-      <form id="user-form" class="form-grid form-grid--4">
+      <form id="user-form" class="form-grid form-grid--4 user-form">
+        <p id="user-form-title" class="user-form__title field--full">Ajouter un utilisateur</p>
+
         <label class="field">
           <span>Nom complet</span>
           <input id="user-display-name" type="text" required placeholder="Abdelilah Lachhab">
@@ -385,34 +387,45 @@
         </label>
 
         <label class="field">
-          <span>Role</span>
+          <span>Rôle</span>
           <select id="user-role">
             <option value="viewer">Lecteur</option>
-            <option value="editor">Editeur</option>
+            <option value="editor">Éditeur</option>
             <option value="admin">Administrateur</option>
           </select>
         </label>
 
-        <label class="field">
+        <label id="user-password-field" class="field">
           <span>Mot de passe initial</span>
-          <input id="user-password" type="password" required autocomplete="new-password" placeholder="Minimum 8 caracteres">
+          <input id="user-password" type="password" required autocomplete="new-password" placeholder="Minimum 8 caractères">
+        </label>
+
+        <label id="user-active-field" class="field field--checkbox" hidden>
+          <span>Compte</span>
+          <span class="checkbox-inline">
+            <input id="user-active" type="checkbox" checked>
+            <span>Compte actif</span>
+          </span>
         </label>
 
         <div class="field--full form-actions">
-          <p class="hint">Les administrateurs gerent les parametres et suppressions. Les editeurs modifient les fiches.</p>
-          <button class="button button--primary" type="submit">Ajouter l'utilisateur</button>
+          <p id="user-form-hint" class="hint">Les administrateurs gèrent les paramètres et suppressions. Les éditeurs modifient les fiches.</p>
+          <div class="form-actions__buttons">
+            <button id="user-cancel-button" class="button button--ghost" type="button" hidden>Annuler</button>
+            <button id="user-submit-button" class="button button--primary" type="submit">Ajouter l'utilisateur</button>
+          </div>
         </div>
       </form>
 
-      <div class="table-wrapper table-wrapper--compact">
+      <div class="table-wrapper table-wrapper--compact dialog__body dialog__body--table">
         <table>
           <thead>
             <tr>
               <th>Nom</th>
               <th>Utilisateur</th>
-              <th>Role</th>
-              <th>Acces</th>
-              <th>Cree le</th>
+              <th>Rôle</th>
+              <th>Accès</th>
+              <th>Créé le</th>
               <th>Actions</th>
             </tr>
           </thead>
@@ -424,12 +437,12 @@
 
   <template id="row-template">
     <tr>
-      <td data-label="Numero" class="record-number"></td>
-      <td data-label="Intitule"></td>
+      <td data-label="Numéro" class="record-number"></td>
+      <td data-label="Intitulé"></td>
       <td data-label="Service"></td>
       <td data-label="Responsable"></td>
       <td data-label="Statut"></td>
-      <td data-label="Mise a jour"></td>
+      <td data-label="Mise à jour"></td>
       <td data-label="Actions" class="actions-cell">
         <button class="button button--tiny button--ghost" type="button" data-action="edit">Modifier</button>
         <button class="button button--tiny button--danger" type="button" data-action="delete">Supprimer</button>
@@ -441,11 +454,12 @@
     <tr>
       <td data-label="Nom"></td>
       <td data-label="Utilisateur"></td>
-      <td data-label="Role"></td>
-      <td data-label="Acces"></td>
-      <td data-label="Cree le"></td>
+      <td data-label="Rôle"></td>
+      <td data-label="Accès"></td>
+      <td data-label="Créé le"></td>
       <td data-label="Actions" class="actions-cell">
-        <button class="button button--tiny button--ghost" type="button" data-action="reset-password">Reinitialiser</button>
+        <button class="button button--tiny button--ghost" type="button" data-action="edit-user">Modifier</button>
+        <button class="button button--tiny button--ghost" type="button" data-action="reset-password">Réinitialiser le mot de passe</button>
       </td>
     </tr>
   </template>

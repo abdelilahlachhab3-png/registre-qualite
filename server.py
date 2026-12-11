@@ -192,7 +192,7 @@ def get_table_columns(connection: DBConnection, table_name: str) -> set[str]:
 def normalize_module(module: str | None) -> str:
     normalized = (module or "itn").strip().lower()
     if normalized not in MODULE_TABLES:
-        raise ApiError(HTTPStatus.BAD_REQUEST, "Le module demande est invalide.")
+        raise ApiError(HTTPStatus.BAD_REQUEST, "Le module demandé est invalide.")
     return normalized
 
 
@@ -714,8 +714,8 @@ def seed_default_admin(connection: DBConnection) -> None:
             (True, user["id"]),
         )
         print(
-            f"ATTENTION : ADMIN_PASSWORD n'est pas defini. Le compte '{username}' a ete cree avec le mot de passe "
-            "par defaut 'admin1234', qui devra etre change a la premiere connexion."
+            f"ATTENTION : ADMIN_PASSWORD n'est pas défini. Le compte '{username}' a été créé avec le mot de passe "
+            "par défaut 'admin1234', qui devra être changé à la première connexion."
         )
 
 
@@ -912,7 +912,7 @@ def list_records(connection: DBConnection, module: str, params: dict[str, list[s
         try:
             year_value = int(year)
         except ValueError as error:
-            raise ApiError(HTTPStatus.BAD_REQUEST, "Le filtre annee est invalide.") from error
+            raise ApiError(HTTPStatus.BAD_REQUEST, "Le filtre année est invalide.") from error
         clauses.append("year = ?")
         values.append(year_value)
 
@@ -1072,10 +1072,10 @@ def create_user(
         raise ApiError(HTTPStatus.BAD_REQUEST, "Le nom complet est invalide.")
 
     if len(password) < 8:
-        raise ApiError(HTTPStatus.BAD_REQUEST, "Le mot de passe doit contenir au moins 8 caracteres.")
+        raise ApiError(HTTPStatus.BAD_REQUEST, "Le mot de passe doit contenir au moins 8 caractères.")
 
     if role not in ROLE_LEVELS:
-        raise ApiError(HTTPStatus.BAD_REQUEST, "Le role est invalide.")
+        raise ApiError(HTTPStatus.BAD_REQUEST, "Le rôle est invalide.")
 
     salt_hex, password_hash = hash_password(password)
     now = utc_now()
@@ -1096,6 +1096,65 @@ def create_user(
         """,
         (username,),
     )
+    return serialize_user(row)
+
+
+def count_other_active_admins(connection: DBConnection, excluded_user_id: int) -> int:
+    active_value = True if using_postgres() else 1
+    row = db_fetchone(
+        connection,
+        "SELECT COUNT(*) AS count FROM users WHERE role = 'admin' AND is_active = ? AND id <> ?",
+        (active_value, excluded_user_id),
+    )
+    return int(row["count"])
+
+
+def update_user(
+    connection: DBConnection,
+    user_id: int,
+    display_name: str,
+    role: str,
+    is_active: bool,
+    acting_user_id: int,
+) -> dict[str, object]:
+    display_name = display_name.strip()
+    role = role.strip().lower()
+
+    existing = fetch_user_by_id(connection, user_id)
+    if existing is None:
+        raise ApiError(HTTPStatus.NOT_FOUND, "Utilisateur introuvable.")
+
+    if len(display_name) < 2:
+        raise ApiError(HTTPStatus.BAD_REQUEST, "Le nom complet est invalide.")
+
+    if role not in ROLE_LEVELS:
+        raise ApiError(HTTPStatus.BAD_REQUEST, "Le rôle est invalide.")
+
+    stays_active_admin = role == "admin" and is_active
+    if user_id == acting_user_id and not stays_active_admin:
+        raise ApiError(
+            HTTPStatus.BAD_REQUEST,
+            "Vous ne pouvez pas retirer vos propres droits administrateur ni désactiver votre propre compte.",
+        )
+
+    was_active_admin = existing["role"] == "admin" and bool(existing["is_active"])
+    if was_active_admin and not stays_active_admin and count_other_active_admins(connection, user_id) == 0:
+        raise ApiError(HTTPStatus.BAD_REQUEST, "Il doit rester au moins un administrateur actif.")
+
+    db_execute(
+        connection,
+        """
+        UPDATE users
+        SET display_name = ?, role = ?, is_active = ?, updated_at = ?
+        WHERE id = ?
+        """,
+        (display_name, role, bool(is_active), utc_now(), user_id),
+    )
+
+    if not is_active:
+        delete_sessions_for_user(connection, user_id)
+
+    row = fetch_user_by_id(connection, user_id)
     return serialize_user(row)
 
 
@@ -1166,7 +1225,7 @@ def update_user_password(
     must_change_password: bool,
 ) -> dict[str, object]:
     if len(new_password) < 8:
-        raise ApiError(HTTPStatus.BAD_REQUEST, "Le mot de passe doit contenir au moins 8 caracteres.")
+        raise ApiError(HTTPStatus.BAD_REQUEST, "Le mot de passe doit contenir au moins 8 caractères.")
 
     salt_hex, password_hash = hash_password(new_password)
     db_execute(
@@ -1240,7 +1299,7 @@ def validate_record_payload(payload: dict[str, object]) -> dict[str, object]:
     try:
         year = int(payload.get("year", 0))
     except (TypeError, ValueError) as error:
-        raise ApiError(HTTPStatus.BAD_REQUEST, "L'annee est invalide.") from error
+        raise ApiError(HTTPStatus.BAD_REQUEST, "L'année est invalide.") from error
 
     if not title or not department or not owner or not created_at:
         raise ApiError(HTTPStatus.BAD_REQUEST, "Les champs obligatoires sont manquants.")
@@ -1251,7 +1310,7 @@ def validate_record_payload(payload: dict[str, object]) -> dict[str, object]:
     try:
         datetime.strptime(created_at, "%Y-%m-%d")
     except ValueError as error:
-        raise ApiError(HTTPStatus.BAD_REQUEST, "La date de creation est invalide.") from error
+        raise ApiError(HTTPStatus.BAD_REQUEST, "La date de création est invalide.") from error
 
     return {
         "title": title,
@@ -1271,27 +1330,27 @@ def validate_bulk_reservation_payload(payload: dict[str, object]) -> dict[str, o
         raise ApiError(HTTPStatus.BAD_REQUEST, "Le nombre de codes est invalide.") from error
 
     if quantity < 1:
-        raise ApiError(HTTPStatus.BAD_REQUEST, "Le nombre de codes doit etre superieur a zero.")
+        raise ApiError(HTTPStatus.BAD_REQUEST, "Le nombre de codes doit être supérieur à zéro.")
 
     if quantity > 200:
-        raise ApiError(HTTPStatus.BAD_REQUEST, "Vous pouvez reserver jusqu'a 200 codes par operation.")
+        raise ApiError(HTTPStatus.BAD_REQUEST, "Vous pouvez réserver jusqu'à 200 codes par opération.")
 
     raw_ids = payload.get("preferredReusableRecordIds", [])
     if raw_ids == "" or raw_ids is None:
         raw_ids = []
 
     if not isinstance(raw_ids, list):
-        raise ApiError(HTTPStatus.BAD_REQUEST, "La selection des numeros non utilises est invalide.")
+        raise ApiError(HTTPStatus.BAD_REQUEST, "La sélection des numéros non utilisés est invalide.")
 
     try:
         preferred_ids = [int(value) for value in raw_ids]
     except (TypeError, ValueError) as error:
-        raise ApiError(HTTPStatus.BAD_REQUEST, "La selection des numeros non utilises est invalide.") from error
+        raise ApiError(HTTPStatus.BAD_REQUEST, "La sélection des numéros non utilisés est invalide.") from error
 
     preferred_ids = list(dict.fromkeys(preferred_ids))
 
     if len(preferred_ids) > quantity:
-        raise ApiError(HTTPStatus.BAD_REQUEST, "Le nombre de numeros non utilises coches depasse la quantite demandee.")
+        raise ApiError(HTTPStatus.BAD_REQUEST, "Le nombre de numéros non utilisés cochés dépasse la quantité demandée.")
 
     return {"quantity": quantity, "preferred_reusable_record_ids": preferred_ids}
 
@@ -1401,6 +1460,12 @@ class QualityRequestHandler(BaseHTTPRequestHandler):
                     self.api_create_user()
                     return
 
+            user_id = self.parse_user_id_path(parsed.path)
+            if user_id is not None and self.command == "PUT":
+                self.require_role("admin")
+                self.api_update_user(user_id)
+                return
+
             user_route = self.parse_user_action_path(parsed.path)
             if user_route is not None:
                 if self.command == "POST" and user_route["action"] == "reset-password":
@@ -1415,11 +1480,11 @@ class QualityRequestHandler(BaseHTTPRequestHandler):
             # SQLite: "UNIQUE constraint failed: users.username"
             # PostgreSQL: 'duplicate key value violates unique constraint "users_username_key"'
             error_text = str(error)
-            message = "Cette operation entre en conflit avec une donnee existante."
+            message = "Cette opération entre en conflit avec une donnée existante."
             if "users.username" in error_text or "users_username_key" in error_text:
-                message = "Ce nom d'utilisateur existe deja."
+                message = "Ce nom d'utilisateur existe déjà."
             elif any(marker in error_text for marker in (".number", ".prefix, ", "_number_key", "_prefix_serial_key")):
-                message = "Ce numero existe deja."
+                message = "Ce numéro existe déjà."
             self.send_error_json(HTTPStatus.CONFLICT, message)
         except Exception as error:
             self.log_error("API error: %s", error)
@@ -1557,7 +1622,7 @@ class QualityRequestHandler(BaseHTTPRequestHandler):
             try:
                 requested_reusable_record_id = int(reusable_record_id)
             except (TypeError, ValueError) as error:
-                raise ApiError(HTTPStatus.BAD_REQUEST, "Le numero non utilise selectionne est invalide.") from error
+                raise ApiError(HTTPStatus.BAD_REQUEST, "Le numéro non utilisé sélectionné est invalide.") from error
 
         with get_connection() as connection:
             prefix = get_prefix(connection, module)
@@ -1566,7 +1631,7 @@ class QualityRequestHandler(BaseHTTPRequestHandler):
             if requested_reusable_record_id is not None:
                 reusable = fetch_reusable_record_by_id(connection, module, prefix, requested_reusable_record_id)
                 if reusable is None:
-                    raise ApiError(HTTPStatus.BAD_REQUEST, "Le numero non utilise selectionne n'est plus disponible.")
+                    raise ApiError(HTTPStatus.BAD_REQUEST, "Le numéro non utilisé sélectionné n'est plus disponible.")
             else:
                 reusable = find_reusable_reserved_record(connection, module, prefix)
 
@@ -1657,7 +1722,7 @@ class QualityRequestHandler(BaseHTTPRequestHandler):
                 preferred_reusable_record_ids,
             )
             if len(selected_reusable_rows) != len(preferred_reusable_record_ids):
-                raise ApiError(HTTPStatus.BAD_REQUEST, "Un ou plusieurs numeros non utilises selectionnes ne sont plus disponibles.")
+                raise ApiError(HTTPStatus.BAD_REQUEST, "Un ou plusieurs numéros non utilisés sélectionnés ne sont plus disponibles.")
 
             selected_by_id = {int(row["id"]): row for row in selected_reusable_rows}
             selected_reusable_rows = [selected_by_id[record_id] for record_id in preferred_reusable_record_ids]
@@ -1680,12 +1745,12 @@ class QualityRequestHandler(BaseHTTPRequestHandler):
                     """,
                     (
                         year,
-                        "Numero reserve",
-                        "Suivi numerotation",
+                        "Numéro réservé",
+                        "Suivi numérotation",
                         actor,
                         "reserved",
                         created_at,
-                        f"Reservation rapide de {quantity} code(s).",
+                        f"Réservation rapide de {quantity} code(s).",
                         now,
                         actor,
                         actor,
@@ -1716,12 +1781,12 @@ class QualityRequestHandler(BaseHTTPRequestHandler):
                         year,
                         serial,
                         number,
-                        "Numero reserve",
-                        "Suivi numerotation",
+                        "Numéro réservé",
+                        "Suivi numérotation",
                         actor,
                         "reserved",
                         created_at,
-                        f"Reservation rapide de {quantity} code(s).",
+                        f"Réservation rapide de {quantity} code(s).",
                         now,
                         actor,
                         actor,
@@ -1818,6 +1883,27 @@ class QualityRequestHandler(BaseHTTPRequestHandler):
 
         self.send_json({"user": user}, status=HTTPStatus.CREATED)
 
+    def api_update_user(self, user_id: int) -> None:
+        payload = self.read_json_body()
+        display_name = str(payload.get("displayName", ""))
+        role = str(payload.get("role", ""))
+        raw_active = payload.get("isActive", True)
+        if not isinstance(raw_active, bool):
+            raise ApiError(HTTPStatus.BAD_REQUEST, "La valeur du compte actif est invalide.")
+
+        with get_connection() as connection:
+            user = update_user(
+                connection,
+                user_id,
+                display_name,
+                role,
+                raw_active,
+                int(self.current_user["id"]),
+            )
+            connection.commit()
+
+        self.send_json({"user": user})
+
     def api_reset_user_password(self, user_id: int) -> None:
         payload = self.read_json_body()
         requested_password = str(payload.get("newPassword", "")).strip()
@@ -1847,7 +1933,7 @@ class QualityRequestHandler(BaseHTTPRequestHandler):
         self.require_auth()
         user_role = str(self.current_user["role"])
         if ROLE_LEVELS[user_role] < ROLE_LEVELS[minimum_role]:
-            raise ApiError(HTTPStatus.FORBIDDEN, "Vous n'avez pas les droits necessaires.")
+            raise ApiError(HTTPStatus.FORBIDDEN, "Vous n'avez pas les droits nécessaires.")
 
     def resolve_current_user(self) -> Any:
         token = self.get_session_token()
@@ -1909,6 +1995,16 @@ class QualityRequestHandler(BaseHTTPRequestHandler):
         except ValueError:
             return None
 
+    def parse_user_id_path(self, path: str) -> int | None:
+        parts = [part for part in path.split("/") if part]
+        if len(parts) != 3 or parts[0] != "api" or parts[1] != "users":
+            return None
+
+        try:
+            return int(parts[2])
+        except ValueError:
+            return None
+
     def parse_user_action_path(self, path: str) -> dict[str, object] | None:
         parts = [part for part in path.split("/") if part]
         if len(parts) != 4 or parts[0] != "api" or parts[1] != "users":
@@ -1927,7 +2023,7 @@ class QualityRequestHandler(BaseHTTPRequestHandler):
         requested = (STATIC_DIR / target).resolve()
 
         if STATIC_DIR not in requested.parents and requested != STATIC_DIR:
-            self.send_error_json(HTTPStatus.FORBIDDEN, "Acces refuse.")
+            self.send_error_json(HTTPStatus.FORBIDDEN, "Accès refusé.")
             return
 
         if not requested.exists() or not requested.is_file():
@@ -2020,13 +2116,13 @@ if __name__ == "__main__":
             Path(args.local_db_path),
             replace_local=args.replace_local,
         )
-        print("Import termine.")
+        print("Import terminé.")
         print(json.dumps(import_summary, ensure_ascii=False, indent=2))
     elif args.reset_user_password:
         if not args.new_password:
-            raise SystemExit("Utilisez --new-password pour definir le nouveau mot de passe.")
+            raise SystemExit("Utilisez --new-password pour définir le nouveau mot de passe.")
         reset_password_by_username(args.reset_user_password, args.new_password)
-        print(f"Mot de passe reinitialise pour {args.reset_user_password}.")
+        print(f"Mot de passe réinitialisé pour {args.reset_user_password}.")
     else:
         host = os.environ.get("HOST", "127.0.0.1")
         port = int(os.environ.get("PORT", "8765"))

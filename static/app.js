@@ -5,7 +5,7 @@ const MODULES = {
     path: "/",
     recordLabel: "fiche ITN",
     recordLabelPlural: "fiches ITN",
-    emptyLabel: "Aucun numero ITN enregistre. Reservez des codes ou creez la premiere fiche pour lancer la numerotation.",
+    emptyLabel: "Aucun numéro ITN enregistré. Réservez des codes ou créez la première fiche pour lancer la numérotation.",
     exportSlug: "itn",
     placeholderPrefix: "QT230201-GSS-QA-ITN-01417",
   },
@@ -14,7 +14,7 @@ const MODULES = {
     path: "/rir",
     recordLabel: "fiche RIR",
     recordLabelPlural: "fiches RIR",
-    emptyLabel: "Aucun numero RIR enregistre. Reservez des codes ou creez la premiere fiche pour lancer la numerotation.",
+    emptyLabel: "Aucun numéro RIR enregistré. Réservez des codes ou créez la première fiche pour lancer la numérotation.",
     exportSlug: "rir",
     placeholderPrefix: "QT230201-GSS-QA-RIR-01417",
   },
@@ -23,7 +23,7 @@ const MODULES = {
     path: "/mrr",
     recordLabel: "fiche MRR",
     recordLabelPlural: "fiches MRR",
-    emptyLabel: "Aucun numero MRR enregistre. Reservez des codes ou creez la premiere fiche pour lancer la numerotation.",
+    emptyLabel: "Aucun numéro MRR enregistré. Réservez des codes ou créez la première fiche pour lancer la numérotation.",
     exportSlug: "mrr",
     placeholderPrefix: "QT230201-GSS-QA-MRR-01417",
   },
@@ -32,7 +32,7 @@ const MODULES = {
     path: "/ncr",
     recordLabel: "fiche NCR",
     recordLabelPlural: "fiches NCR",
-    emptyLabel: "Aucun numero NCR enregistre. Reservez des codes ou creez la premiere fiche pour lancer la numerotation.",
+    emptyLabel: "Aucun numéro NCR enregistré. Réservez des codes ou créez la première fiche pour lancer la numérotation.",
     exportSlug: "ncr",
     placeholderPrefix: "QT230201-GSS-QA-NCR-01417",
   },
@@ -41,7 +41,7 @@ const MODULES = {
     path: "/qor",
     recordLabel: "fiche QOR",
     recordLabelPlural: "fiches QOR",
-    emptyLabel: "Aucun numero QOR enregistre. Reservez des codes ou creez la premiere fiche pour lancer la numerotation.",
+    emptyLabel: "Aucun numéro QOR enregistré. Réservez des codes ou créez la première fiche pour lancer la numérotation.",
     exportSlug: "qor",
     placeholderPrefix: "QT230201-GSS-QA-QOR-01417",
   },
@@ -60,6 +60,7 @@ const state = {
   ownerOptions: [],
   users: [],
   editingId: null,
+  editingUserId: null,
   currentUser: null,
   settings: {
     prefix: MODULES[getModuleFromPath()].placeholderPrefix,
@@ -77,16 +78,16 @@ state.filters = state.filtersByModule[state.currentModule];
 const statusLabels = {
   draft: "Brouillon",
   in_review: "En validation",
-  approved: "Validee",
-  reserved: "Reservee",
-  unused: "Non utilise",
-  archived: "Archivee",
+  approved: "Validée",
+  reserved: "Réservée",
+  unused: "Non utilisé",
+  archived: "Archivée",
 };
 const STATUS_ORDER = ["in_review", "draft", "approved", "reserved", "unused", "archived"];
 
 const roleLabels = {
   viewer: "Lecteur",
-  editor: "Editeur",
+  editor: "Éditeur",
   admin: "Administrateur",
 };
 
@@ -117,6 +118,12 @@ const elements = {
   recordsTitle: document.querySelector("#records-title"),
   recordsWrapper: document.querySelector("#records-wrapper"),
   userForm: document.querySelector("#user-form"),
+  userFormTitle: document.querySelector("#user-form-title"),
+  userFormHint: document.querySelector("#user-form-hint"),
+  userPasswordField: document.querySelector("#user-password-field"),
+  userActiveField: document.querySelector("#user-active-field"),
+  userSubmitButton: document.querySelector("#user-submit-button"),
+  userCancelButton: document.querySelector("#user-cancel-button"),
   usersBody: document.querySelector("#users-body"),
   userRowTemplate: document.querySelector("#user-row-template"),
   quickReserveForm: document.querySelector("#quick-reserve-form"),
@@ -173,6 +180,7 @@ const elements = {
     username: document.querySelector("#user-username"),
     role: document.querySelector("#user-role"),
     password: document.querySelector("#user-password"),
+    active: document.querySelector("#user-active"),
   },
   fields: {
     title: document.querySelector("#title"),
@@ -267,11 +275,11 @@ function applyFiltersToInputs() {
 function renderModuleChrome() {
   const module = getModuleConfig();
 
-  document.title = `Registre Qualite ${module.code}`;
+  document.title = `Registre Qualité ${module.code}`;
   elements.moduleEyebrow.textContent = `Suivi ${module.code}`;
   elements.moduleTitle.textContent = `Registre des fiches ${module.code}`;
-  elements.settingsTitle.textContent = `Parametres de numerotation ${module.code}`;
-  elements.reserveTitle.textContent = `Generer plusieurs numeros ${module.code}`;
+  elements.settingsTitle.textContent = `Paramètres de numérotation ${module.code}`;
+  elements.reserveTitle.textContent = `Générer plusieurs numéros ${module.code}`;
   elements.recordsTitle.textContent = `Liste des fiches ${module.code}`;
   elements.emptyState.textContent = module.emptyLabel;
   elements.prefixInput.placeholder = module.placeholderPrefix;
@@ -309,7 +317,11 @@ function bindEvents() {
   elements.passwordForm.addEventListener("submit", handleChangePassword);
   elements.quickReserveForm.addEventListener("submit", handleQuickReserve);
   elements.form.addEventListener("submit", handleSubmit);
-  elements.userForm.addEventListener("submit", handleCreateUser);
+  elements.userForm.addEventListener("submit", handleUserFormSubmit);
+  elements.userCancelButton.addEventListener("click", resetUserForm);
+  elements.dialogs.users.addEventListener("close", () => {
+    if (state.editingUserId) resetUserForm();
+  });
   elements.resetButton.addEventListener("click", () => {
     const editingId = state.editingId;
     resetForm();
@@ -527,7 +539,7 @@ function renderGlobalSearchResults(results, query) {
   if (results.length === 0) {
     const empty = document.createElement("p");
     empty.className = "global-search__empty";
-    empty.textContent = `Aucun resultat pour "${query}".`;
+    empty.textContent = `Aucun résultat pour « ${query} ».`;
     container.append(empty);
   }
 
@@ -596,7 +608,7 @@ async function handleLogin(event) {
     elements.loginPassword.value = "";
     showApplication();
     await loadDashboard({ quiet: true });
-    showFeedback("Connexion reussie.");
+    showFeedback("Connexion réussie.");
   } catch (error) {
     showFeedback(error.message, "error", elements.authFeedback);
   }
@@ -632,7 +644,7 @@ async function loadDashboard(options = {}) {
     renderCurrentUser();
     renderPasswordWarning();
     if (!options.quiet) {
-      showFeedback("Donnees synchronisees avec succes.");
+      showFeedback("Données synchronisées avec succès.");
     }
     if (state.currentUser?.mustChangePassword) {
       openDialog(elements.dialogs.password);
@@ -740,15 +752,15 @@ async function handleSubmit(event) {
         method: "PUT",
         body: JSON.stringify(payload),
       });
-      message = "La fiche a ete mise a jour.";
+      message = "La fiche a été mise à jour.";
     } else {
       const response = await fetchJson(buildModuleApiUrl("/api/records"), {
         method: "POST",
         body: JSON.stringify(payload),
       });
       message = response.usedReservedNumber
-        ? `La fiche a ete creee avec le numero non utilise ${response.record.number}.`
-        : `La fiche ${response.record.number} a ete creee.`;
+        ? `La fiche a été créée avec le numéro non utilisé ${response.record.number}.`
+        : `La fiche ${response.record.number} a été créée.`;
       // Le numero attribue reste affiche pour que l'utilisateur puisse le noter.
       feedbackOptions = { persistent: true, copyText: response.record.number };
     }
@@ -769,7 +781,7 @@ async function handleQuickReserve(event) {
   const preferredReusableRecordIds = getSelectedQuickReserveIds();
 
   if (preferredReusableRecordIds.length > quantity) {
-    showFeedback("Le nombre de numeros non utilises coches depasse la quantite demandee.", "error");
+    showFeedback("Le nombre de numéros non utilisés cochés dépasse la quantité demandée.", "error");
     return;
   }
 
@@ -789,25 +801,47 @@ async function handleQuickReserve(event) {
     const numbers = Array.isArray(response.numbers) ? response.numbers : [];
     let message;
     if (response.count === 1) {
-      message = `Numero reserve : ${response.firstNumber}`;
+      message = `Numéro réservé : ${response.firstNumber}`;
     } else if (response.selectedCount && numbers.length > 0) {
-      message = `${response.count} numeros reserves (${response.selectedCount} choisi(s) + ${response.generatedCount} nouveau(x)) : ${numbers.join(" | ")}`;
+      message = `${response.count} numéros réservés (${response.selectedCount} choisi(s) + ${response.generatedCount} nouveau(x)) : ${numbers.join(" | ")}`;
     } else {
-      message = `${response.count} numeros reserves : ${response.firstNumber} -> ${response.lastNumber}`;
+      message = `${response.count} numéros réservés : ${response.firstNumber} → ${response.lastNumber}`;
     }
     const copyText = numbers.length > 0
       ? numbers.join("\n")
-      : `${response.firstNumber} -> ${response.lastNumber}`;
+      : `${response.firstNumber} → ${response.lastNumber}`;
     showFeedback(message, "success", undefined, { persistent: true, copyText });
   } catch (error) {
     showFeedback(error.message, "error");
   }
 }
 
-async function handleCreateUser(event) {
+async function handleUserFormSubmit(event) {
   event.preventDefault();
 
   try {
+    if (state.editingUserId) {
+      const response = await fetchJson(`/api/users/${state.editingUserId}`, {
+        method: "PUT",
+        body: JSON.stringify({
+          displayName: elements.userFields.displayName.value.trim(),
+          role: elements.userFields.role.value,
+          isActive: elements.userFields.active.checked,
+        }),
+      });
+
+      // Si l'admin modifie son propre nom, le menu en haut est mis a jour.
+      if (state.currentUser && response.user.id === state.currentUser.id) {
+        state.currentUser = { ...state.currentUser, displayName: response.user.displayName };
+        renderCurrentUser();
+      }
+
+      resetUserForm();
+      await loadUsersIfAllowed();
+      showFeedback(`L'utilisateur ${response.user.username} a été mis à jour.`);
+      return;
+    }
+
     await fetchJson("/api/users", {
       method: "POST",
       body: JSON.stringify({
@@ -818,13 +852,48 @@ async function handleCreateUser(event) {
       }),
     });
 
-    elements.userForm.reset();
-    elements.userFields.role.value = "viewer";
+    resetUserForm();
     await loadUsersIfAllowed();
-    showFeedback("Utilisateur cree avec succes.");
+    showFeedback("Utilisateur créé avec succès.");
   } catch (error) {
     showFeedback(error.message, "error");
   }
+}
+
+function startEditingUser(user) {
+  state.editingUserId = user.id;
+  elements.userFormTitle.textContent = `Modifier l'utilisateur ${user.username}`;
+  elements.userFields.displayName.value = user.displayName;
+  elements.userFields.username.value = user.username;
+  elements.userFields.username.disabled = true;
+  elements.userFields.role.value = user.role;
+  elements.userFields.active.checked = Boolean(user.isActive);
+  elements.userFields.password.required = false;
+  elements.userPasswordField.hidden = true;
+  elements.userActiveField.hidden = false;
+  elements.userFormHint.textContent = "Le nom d'utilisateur ne peut pas être modifié. Un compte désactivé ne peut plus se connecter.";
+  elements.userSubmitButton.textContent = "Enregistrer les modifications";
+  elements.userCancelButton.hidden = false;
+  elements.userForm.dataset.mode = "edit";
+  renderUsers();
+  elements.userFields.displayName.focus();
+}
+
+function resetUserForm() {
+  state.editingUserId = null;
+  elements.userForm.reset();
+  elements.userFormTitle.textContent = "Ajouter un utilisateur";
+  elements.userFields.username.disabled = false;
+  elements.userFields.role.value = "viewer";
+  elements.userFields.active.checked = true;
+  elements.userFields.password.required = true;
+  elements.userPasswordField.hidden = false;
+  elements.userActiveField.hidden = true;
+  elements.userFormHint.textContent = "Les administrateurs gèrent les paramètres et suppressions. Les éditeurs modifient les fiches.";
+  elements.userSubmitButton.textContent = "Ajouter l'utilisateur";
+  elements.userCancelButton.hidden = true;
+  delete elements.userForm.dataset.mode;
+  renderUsers();
 }
 
 async function handleChangePassword(event) {
@@ -853,7 +922,7 @@ async function handleChangePassword(event) {
     closeDialog(elements.dialogs.password);
     renderCurrentUser();
     renderPasswordWarning();
-    showFeedback("Mot de passe mis a jour avec succes.");
+    showFeedback("Mot de passe mis à jour avec succès.");
   } catch (error) {
     showFeedback(error.message, "error");
   }
@@ -869,7 +938,7 @@ async function savePrefix() {
     elements.prefixInput.value = response.prefix;
     closeDialog(elements.dialogs.settings);
     await refreshAfterChange();
-    showFeedback(`Le prefixe ${getModuleConfig().code} a ete mis a jour.`);
+    showFeedback(`Le préfixe ${getModuleConfig().code} a été mis à jour.`);
   } catch (error) {
     showFeedback(error.message, "error");
   }
@@ -884,7 +953,7 @@ async function deleteRecord(recordId) {
     await fetchJson(buildModuleApiUrl(`/api/records/${recordId}`), { method: "DELETE" });
     if (state.editingId === recordId) resetForm();
     await refreshAfterChange();
-    showFeedback("La fiche a ete supprimee.");
+    showFeedback("La fiche a été supprimée.");
   } catch (error) {
     showFeedback(error.message, "error");
   }
@@ -1100,7 +1169,7 @@ function renderTable() {
     cells[1].textContent = record.title;
     const titleMeta = document.createElement("span");
     titleMeta.className = "record-meta";
-    titleMeta.textContent = `Cree par ${record.createdBy || "N/A"}`;
+    titleMeta.textContent = `Créé par ${record.createdBy || "N/A"}`;
     cells[1].append(titleMeta);
 
     cells[2].textContent = record.department;
@@ -1128,7 +1197,7 @@ function renderTable() {
   renderResultsCount();
   elements.emptyState.hidden = state.records.length > 0;
   elements.emptyState.textContent = hasFilters
-    ? "Aucune fiche ne correspond a la recherche ou aux filtres."
+    ? "Aucune fiche ne correspond à la recherche ou aux filtres."
     : getModuleConfig().emptyLabel;
 }
 
@@ -1138,7 +1207,7 @@ function renderResultsCount() {
   const filtered = hasActiveFilters();
   const plural = shown > 1 ? "s" : "";
 
-  let text = `${shown} fiche${plural} affichee${plural}`;
+  let text = `${shown} fiche${plural} affichée${plural}`;
   if (filtered && typeof total === "number") {
     text += ` sur ${total}`;
   }
@@ -1158,15 +1227,31 @@ function renderUsers() {
     cells[0].textContent = user.displayName;
     cells[1].textContent = user.username;
     cells[2].append(createRolePill(user.role));
-    cells[3].textContent = user.mustChangePassword ? "Mot de passe temporaire" : "Acces normal";
+    const access = document.createElement("span");
+    access.className = "access-pill";
+    if (!user.isActive) {
+      access.dataset.access = "disabled";
+      access.textContent = "Désactivé";
+    } else if (user.mustChangePassword) {
+      access.dataset.access = "temporary";
+      access.textContent = "Mot de passe temporaire";
+    } else {
+      access.dataset.access = "normal";
+      access.textContent = "Accès normal";
+    }
+    cells[3].append(access);
     cells[4].textContent = formatDate(user.createdAt);
+    fragment.querySelector('[data-action="edit-user"]').addEventListener("click", () => startEditingUser(user));
     fragment.querySelector('[data-action="reset-password"]').addEventListener("click", () => resetUserPassword(user));
+    const row = fragment.querySelector("tr");
+    if (state.editingUserId === user.id) row.dataset.editing = "true";
+    if (!user.isActive) row.dataset.inactive = "true";
     elements.usersBody.append(fragment);
   });
 }
 
 async function resetUserPassword(user) {
-  const confirmed = window.confirm(`Reinitialiser le mot de passe de ${user.displayName} ?`);
+  const confirmed = window.confirm(`Réinitialiser le mot de passe de ${user.displayName} ?`);
   if (!confirmed) return;
 
   try {
@@ -1195,7 +1280,7 @@ function startEditing(recordId) {
 
   state.editingId = record.id;
   elements.formTitle.textContent = `Modifier ${record.number}`;
-  elements.submitButton.textContent = "Mettre a jour la fiche";
+  elements.submitButton.textContent = "Mettre à jour la fiche";
   elements.resetButton.textContent = "Annuler";
   elements.fields.title.value = record.title;
   elements.fields.year.value = String(record.year);
@@ -1216,13 +1301,13 @@ function updateLiveNumber() {
     const record = state.records.find((item) => item.id === state.editingId);
     if (record) {
       const prefix = record.prefix || state.settings.prefix;
-      elements.liveNumberLabel.textContent = "Numero de la fiche";
+      elements.liveNumberLabel.textContent = "Numéro de la fiche";
       elements.liveNumber.textContent = buildNumber(prefix, record.serial);
       return;
     }
   }
 
-  elements.resetButton.textContent = "Reinitialiser";
+  elements.resetButton.textContent = "Réinitialiser";
   elements.liveNumber.textContent = getNextSuggestedNumber(state.settings.prefix, getSelectedReusableRecordId());
   renderNumberUsageLabels();
 }
@@ -1233,13 +1318,13 @@ function updateQuickReservePreview() {
   const selectedCount = selectedRecords.length;
 
   if (selectedCount > quantity) {
-    elements.quickReservePreview.textContent = `Selection actuelle : ${selectedCount} numero(s) non utilise(s). Augmentez la quantite ou decochez des numeros.`;
+    elements.quickReservePreview.textContent = `Sélection actuelle : ${selectedCount} numéro(s) non utilisé(s). Augmentez la quantité ou décochez des numéros.`;
     return;
   }
 
   if (selectedCount === quantity && selectedCount > 0) {
     const numbers = selectedRecords.map((record) => record.number);
-    elements.quickReservePreview.textContent = `Numeros choisis : ${numbers.join(" | ")}`;
+    elements.quickReservePreview.textContent = `Numéros choisis : ${numbers.join(" | ")}`;
     return;
   }
 
@@ -1251,13 +1336,13 @@ function updateQuickReservePreview() {
     const selectedNumbers = selectedRecords.map((record) => record.number).join(" | ");
     elements.quickReservePreview.textContent = quantity - selectedCount === 1
       ? `Choisis : ${selectedNumbers} + nouveau : ${firstNumber}`
-      : `Choisis : ${selectedNumbers} + nouveaux : ${firstNumber} -> ${lastNumber}`;
+      : `Choisis : ${selectedNumbers} + nouveaux : ${firstNumber} → ${lastNumber}`;
     return;
   }
 
   elements.quickReservePreview.textContent = quantity === 1
-    ? `Numero reserve : ${firstNumber}`
-    : `Plage reservee : ${firstNumber} -> ${lastNumber}`;
+    ? `Numéro réservé : ${firstNumber}`
+    : `Plage réservée : ${firstNumber} → ${lastNumber}`;
 }
 
 function getReusableReservedRecords(prefix, excludedId = null) {
@@ -1328,7 +1413,7 @@ function renderReusableNumberOptions() {
   const reusableRecords = getReusableReservedRecords(state.settings.prefix);
   const selectedValue = elements.reusableNumberSelect.value;
 
-  elements.reusableNumberSelect.innerHTML = '<option value="">Selectionner un numero non utilise</option>';
+  elements.reusableNumberSelect.innerHTML = '<option value="">Sélectionner un numéro non utilisé</option>';
 
   reusableRecords.forEach((record) => {
     const option = document.createElement("option");
@@ -1385,10 +1470,10 @@ function renderNumberUsageLabels() {
   const hasReusableReserved = Boolean(getReusableReservedRecord(state.settings.prefix));
   const usingReserved = hasReusableReserved || state.settings.usingReservedNumber;
 
-  elements.numberPreviewLabel.textContent = usingReserved ? "Numero non utilise disponible :" : "Prochain numero :";
-  elements.nextNumberLabel.textContent = usingReserved ? "Numero non utilise" : "Prochain numero";
+  elements.numberPreviewLabel.textContent = usingReserved ? "Numéro non utilisé disponible :" : "Prochain numéro :";
+  elements.nextNumberLabel.textContent = usingReserved ? "Numéro non utilisé" : "Prochain numéro";
   if (!state.editingId) {
-    elements.liveNumberLabel.textContent = usingReserved ? "Numero non utilise" : "Numero prevu";
+    elements.liveNumberLabel.textContent = usingReserved ? "Numéro non utilisé" : "Numéro prévu";
   }
 }
 
@@ -1436,8 +1521,8 @@ function formatDate(value) {
 
 function updateSyncStatus() {
   elements.syncStatus.textContent = state.lastSyncLabel
-    ? `Synchronise a ${state.lastSyncLabel}`
-    : "Connexion a la base en cours...";
+    ? `Synchronisé à ${state.lastSyncLabel}`
+    : "Connexion à la base en cours...";
 }
 
 function renderPasswordWarning() {
@@ -1521,7 +1606,7 @@ async function copyToClipboard(text, button) {
       document.execCommand("copy");
       area.remove();
     }
-    button.textContent = "Copie !";
+    button.textContent = "Copié !";
   } catch {
     button.textContent = "Copie impossible";
   }
@@ -1532,11 +1617,11 @@ async function copyToClipboard(text, button) {
 
 function exportCsv() {
   if (state.records.length === 0) {
-    showFeedback("Aucune fiche a exporter.", "error");
+    showFeedback("Aucune fiche à exporter.", "error");
     return;
   }
 
-  const header = ["Numero", "Intitule", "Annee", "Date de creation", "Service", "Responsable", "Statut", "Cree par", "Mis a jour par", "Notes"];
+  const header = ["Numéro", "Intitulé", "Année", "Date de création", "Service", "Responsable", "Statut", "Créé par", "Mis à jour par", "Notes"];
   const rows = state.records.map((record) => [
     record.number,
     record.title,
@@ -1551,7 +1636,8 @@ function exportCsv() {
   ]);
 
   const csv = [header, ...rows].map((columns) => columns.map(escapeCsvCell).join(";")).join("\n");
-  const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+  // Le BOM permet a Excel d'afficher correctement les accents.
+  const blob = new Blob(["﻿", csv], { type: "text/csv;charset=utf-8;" });
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
   link.href = url;
@@ -1607,7 +1693,7 @@ async function fetchJson(url, options = {}) {
     : { error: await response.text() };
 
   if (!response.ok) {
-    const fallbackMessage = `La requete a echoue (${response.status}).`;
+    const fallbackMessage = `La requête a échoué (${response.status}).`;
     const error = new Error(data.error || data.message || fallbackMessage);
     error.status = response.status;
     throw error;

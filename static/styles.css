@@ -1300,6 +1300,119 @@ kbd {
   box-shadow: 0 30px 80px rgba(20, 30, 40, 0.35);
 }
 
+/* La fenetre ne defile pas en entier : seule la zone .dialog__body defile,
+   ce qui garde la barre de defilement a l'interieur des coins arrondis. */
+.dialog[open] {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.dialog__header,
+.dialog > .feedback,
+.dialog .user-form {
+  flex-shrink: 0;
+}
+
+.dialog__body {
+  min-height: 0;
+  flex: 1 1 auto;
+  overflow-y: auto;
+  margin-right: -10px;
+  padding-right: 10px;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(14, 122, 86, 0.35) transparent;
+}
+
+.dialog__body::-webkit-scrollbar {
+  width: 8px;
+}
+
+.dialog__body::-webkit-scrollbar-thumb {
+  border-radius: 999px;
+  background: rgba(14, 122, 86, 0.35);
+}
+
+.dialog__body::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.dialog__body--table {
+  margin-top: 18px;
+  border-top: 1px solid var(--line);
+}
+
+.dialog__body--table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: #fffdf9;
+  box-shadow: inset 0 -1px 0 var(--line);
+}
+
+.user-form__title {
+  margin: 0;
+  font-weight: 700;
+  color: var(--accent-dark);
+}
+
+.user-form[data-mode="edit"] {
+  padding: 14px;
+  border-radius: var(--radius-md);
+  background: var(--accent-soft);
+}
+
+.checkbox-inline {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 50px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.field .checkbox-inline span {
+  color: var(--text);
+}
+
+.checkbox-inline input {
+  width: 20px !important;
+  height: 20px;
+  accent-color: var(--accent);
+}
+
+#users-body tr[data-editing="true"] td {
+  background: rgba(14, 122, 86, 0.06);
+}
+
+#users-body tr[data-inactive="true"] td:not(.actions-cell) {
+  color: var(--muted);
+}
+
+.access-pill {
+  display: inline-flex;
+  padding: 5px 10px;
+  border-radius: 999px;
+  font-size: 0.8rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.access-pill[data-access="normal"] {
+  color: var(--accent-dark);
+  background: rgba(14, 122, 86, 0.1);
+}
+
+.access-pill[data-access="temporary"] {
+  color: var(--warning);
+  background: rgba(192, 118, 33, 0.14);
+}
+
+.access-pill[data-access="disabled"] {
+  color: var(--danger);
+  background: rgba(188, 64, 54, 0.1);
+}
+
 .dialog--narrow {
   width: min(480px, calc(100% - 24px));
 }
@@ -1479,6 +1592,18 @@ kbd {
 
   .dialog {
     padding: 18px;
+  }
+
+  /* Sur petit ecran, toute la fenetre defile (le formulaire est trop haut). */
+  .dialog[open] {
+    overflow-y: auto;
+  }
+
+  .dialog__body {
+    flex: none;
+    overflow: visible;
+    margin-right: 0;
+    padding-right: 0;
   }
 
   .record-number {
