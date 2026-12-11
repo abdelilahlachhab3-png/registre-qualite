@@ -2035,8 +2035,25 @@ class QualityRequestHandler(BaseHTTPRequestHandler):
 
         content_type, _ = mimetypes.guess_type(str(requested))
         data = requested.read_bytes()
+        if requested.name == "index.html":
+            # L'adresse des fichiers change a chaque version : pas d'ancien script garde en cache.
+            for asset in ("app.js", "styles.css"):
+                version = hashlib.sha256((STATIC_DIR / asset).read_bytes()).hexdigest()[:12]
+                data = data.replace(f'"/{asset}"'.encode(), f'"/{asset}?v={version}"'.encode())
+
+        etag = f'W/"{hashlib.sha256(data).hexdigest()[:32]}"'
+        if self.headers.get("If-None-Match") == etag:
+            self.send_response(HTTPStatus.NOT_MODIFIED)
+            self.send_header("ETag", etag)
+            self.send_header("Cache-Control", "no-cache")
+            self.end_headers()
+            return
+
         self.send_response(HTTPStatus.OK)
         self.send_header("Content-Type", content_type or "application/octet-stream")
+        # no-cache : le navigateur verifie a chaque visite s'il a la derniere version.
+        self.send_header("Cache-Control", "no-cache")
+        self.send_header("ETag", etag)
         self.send_header("Content-Length", str(len(data)))
         self.end_headers()
         self.wfile.write(data)

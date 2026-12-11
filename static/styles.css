@@ -935,7 +935,7 @@ kbd {
 }
 
 .global-search__body strong {
-  font-family: Consolas, "Courier New", monospace;
+  font-family: Consolas, Menlo, monospace;
   font-size: 0.85rem;
 }
 
@@ -1123,7 +1123,7 @@ kbd {
 }
 
 .module-head__next strong {
-  font-family: Consolas, "Courier New", monospace;
+  font-family: Consolas, Menlo, monospace;
   word-break: break-all;
 }
 
@@ -1193,7 +1193,7 @@ kbd {
 }
 
 .record-number {
-  font-family: Consolas, "Courier New", monospace;
+  font-family: Consolas, Menlo, monospace;
   font-size: 0.86rem;
   font-weight: 600;
   white-space: nowrap;
@@ -1690,6 +1690,19 @@ body.modal-open {
     grid-template-columns: auto minmax(0, 1fr);
     gap: 2px 12px;
     text-align: right;
+  }
+
+  #records-body .record-number {
+    font-size: 0.82rem;
+    word-break: normal;
+    overflow-wrap: anywhere;
+    text-align: right;
+  }
+
+  #records-body .record-number::before {
+    flex-shrink: 0;
+    font-family: "Aptos", "Segoe UI", sans-serif;
+    font-size: 0.94rem;
   }
 
   #records-body .record-meta {
