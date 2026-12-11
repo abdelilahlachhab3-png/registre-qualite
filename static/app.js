@@ -242,7 +242,10 @@ async function switchModule(moduleKey, options = {}) {
 
   applyFiltersToInputs();
   renderModuleChrome();
-  hideFeedback(elements.feedback);
+  // Les messages a garder (numeros reserves, numero de fiche) restent visibles.
+  if (elements.feedback.dataset.persistent !== "true") {
+    hideFeedback(elements.feedback);
+  }
   elements.recordsWrapper.dataset.loading = "true";
 
   try {
@@ -731,6 +734,7 @@ async function handleSubmit(event) {
 
   try {
     let message;
+    let feedbackOptions = {};
     if (state.editingId) {
       await fetchJson(buildModuleApiUrl(`/api/records/${state.editingId}`), {
         method: "PUT",
@@ -745,12 +749,14 @@ async function handleSubmit(event) {
       message = response.usedReservedNumber
         ? `La fiche a ete creee avec le numero non utilise ${response.record.number}.`
         : `La fiche ${response.record.number} a ete creee.`;
+      // Le numero attribue reste affiche pour que l'utilisateur puisse le noter.
+      feedbackOptions = { persistent: true, copyText: response.record.number };
     }
 
     resetForm();
     closeDialog(elements.dialogs.record);
     await refreshAfterChange();
-    showFeedback(message);
+    showFeedback(message, "success", undefined, feedbackOptions);
   } catch (error) {
     showFeedback(error.message, "error");
   }
@@ -778,11 +784,21 @@ async function handleQuickReserve(event) {
     closeDialog(elements.dialogs.reserve);
     await refreshAfterChange();
     updateQuickReservePreview();
-    showFeedback(
-      response.selectedCount
-        ? `${response.count} numero(s) reserve(s) : ${response.selectedCount} choisi(s) + ${response.generatedCount} nouveau(x).`
-        : `${response.count} numero(s) reserve(s) : ${response.firstNumber} -> ${response.lastNumber}`,
-    );
+
+    // Le message des numeros reserves reste affiche jusqu'a sa fermeture.
+    const numbers = Array.isArray(response.numbers) ? response.numbers : [];
+    let message;
+    if (response.count === 1) {
+      message = `Numero reserve : ${response.firstNumber}`;
+    } else if (response.selectedCount && numbers.length > 0) {
+      message = `${response.count} numeros reserves (${response.selectedCount} choisi(s) + ${response.generatedCount} nouveau(x)) : ${numbers.join(" | ")}`;
+    } else {
+      message = `${response.count} numeros reserves : ${response.firstNumber} -> ${response.lastNumber}`;
+    }
+    const copyText = numbers.length > 0
+      ? numbers.join("\n")
+      : `${response.firstNumber} -> ${response.lastNumber}`;
+    showFeedback(message, "success", undefined, { persistent: true, copyText });
   } catch (error) {
     showFeedback(error.message, "error");
   }
@@ -1164,7 +1180,7 @@ async function resetUserPassword(user) {
       `Mot de passe temporaire pour ${user.username} : ${response.temporaryPassword}`,
       "success",
       undefined,
-      { persistent: true },
+      { persistent: true, copyText: response.temporaryPassword },
     );
   } catch (error) {
     showFeedback(error.message, "error");
@@ -1430,7 +1446,9 @@ function renderPasswordWarning() {
 
 /**
  * Affiche un message. Si une fenetre est ouverte, le message s'affiche dans la fenetre.
- * Les messages de succes dans la page disparaissent seuls apres quelques secondes.
+ * Les messages de succes dans la page disparaissent seuls apres quelques secondes,
+ * sauf avec options.persistent : ils restent jusqu'a ce que l'utilisateur les ferme.
+ * options.copyText ajoute un bouton pour copier ce texte (ex. numeros reserves).
  */
 function showFeedback(message, variant = "success", target = undefined, options = {}) {
   const activeDialog = getOpenDialog();
@@ -1440,7 +1458,39 @@ function showFeedback(message, variant = "success", target = undefined, options 
 
   resolvedTarget.hidden = false;
   resolvedTarget.dataset.variant = variant;
-  resolvedTarget.textContent = message;
+  resolvedTarget.textContent = "";
+
+  const text = document.createElement("span");
+  text.className = "feedback__text";
+  text.textContent = message;
+  resolvedTarget.append(text);
+
+  if (options.persistent || options.copyText) {
+    resolvedTarget.dataset.persistent = "true";
+    const actions = document.createElement("span");
+    actions.className = "feedback__actions";
+
+    if (options.copyText) {
+      const copyButton = document.createElement("button");
+      copyButton.type = "button";
+      copyButton.className = "button button--tiny button--ghost";
+      copyButton.textContent = "Copier";
+      copyButton.addEventListener("click", () => copyToClipboard(options.copyText, copyButton));
+      actions.append(copyButton);
+    }
+
+    const closeButton = document.createElement("button");
+    closeButton.type = "button";
+    closeButton.className = "feedback__close";
+    closeButton.setAttribute("aria-label", "Fermer le message");
+    closeButton.textContent = "×";
+    closeButton.addEventListener("click", () => hideFeedback(resolvedTarget));
+    actions.append(closeButton);
+
+    resolvedTarget.append(actions);
+  } else {
+    delete resolvedTarget.dataset.persistent;
+  }
 
   if (resolvedTarget === elements.feedback) {
     window.clearTimeout(feedbackTimer);
@@ -1454,6 +1504,30 @@ function hideFeedback(target) {
   target.hidden = true;
   target.textContent = "";
   delete target.dataset.variant;
+  delete target.dataset.persistent;
+}
+
+async function copyToClipboard(text, button) {
+  try {
+    if (navigator.clipboard && window.isSecureContext) {
+      await navigator.clipboard.writeText(text);
+    } else {
+      const area = document.createElement("textarea");
+      area.value = text;
+      area.style.position = "fixed";
+      area.style.opacity = "0";
+      document.body.append(area);
+      area.select();
+      document.execCommand("copy");
+      area.remove();
+    }
+    button.textContent = "Copie !";
+  } catch {
+    button.textContent = "Copie impossible";
+  }
+  window.setTimeout(() => {
+    button.textContent = "Copier";
+  }, 2000);
 }
 
 function exportCsv() {

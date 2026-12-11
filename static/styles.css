@@ -1178,6 +1178,46 @@ kbd {
   white-space: nowrap;
 }
 
+.feedback[data-persistent="true"] {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  border: 1px solid rgba(14, 122, 86, 0.28);
+}
+
+.feedback__text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.feedback__actions {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 8px;
+}
+
+.feedback__actions .button {
+  background: rgba(255, 255, 255, 0.85);
+}
+
+.feedback__close {
+  width: 30px;
+  height: 30px;
+  border: 0;
+  border-radius: 50%;
+  font-size: 1.2rem;
+  line-height: 1;
+  color: inherit;
+  background: transparent;
+  cursor: pointer;
+}
+
+.feedback__close:hover {
+  background: rgba(31, 42, 51, 0.08);
+}
+
 .results-bar {
   position: relative;
   z-index: 1;
