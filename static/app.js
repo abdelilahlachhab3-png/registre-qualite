@@ -423,6 +423,9 @@ function bindEvents() {
   elements.dialogs.record.addEventListener("close", () => {
     if (state.editingId) resetForm();
   });
+  Object.values(elements.dialogs).forEach((dialog) => {
+    dialog.addEventListener("close", syncModalLock);
+  });
 
   document.addEventListener("keydown", handleShortcuts);
 }
@@ -485,6 +488,12 @@ function openDialog(dialog) {
   const feedback = dialog.querySelector("[data-dialog-feedback]");
   if (feedback) hideFeedback(feedback);
   if (!dialog.open) dialog.showModal();
+  // Bloque le defilement de la page en arriere-plan.
+  document.body.classList.add("modal-open");
+}
+
+function syncModalLock() {
+  document.body.classList.toggle("modal-open", isAnyDialogOpen());
 }
 
 function closeDialog(dialog) {

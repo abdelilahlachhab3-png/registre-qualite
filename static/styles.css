@@ -1418,12 +1418,35 @@ kbd {
 }
 
 .dialog--wide {
-  width: min(980px, calc(100% - 24px));
+  width: min(1320px, calc(100% - 32px));
+  max-width: none;
 }
 
+/* Fenetre des utilisateurs : toutes les colonnes visibles sans defilement horizontal. */
+@media (min-width: 761px) {
+  #users-dialog td:nth-child(1) {
+    min-width: 190px;
+  }
+
+  #users-dialog td:nth-child(2),
+  #users-dialog td:nth-child(3),
+  #users-dialog td:nth-child(5) {
+    white-space: nowrap;
+  }
+}
+
+/* La page en arriere-plan est assombrie et ne peut plus defiler. */
 .dialog::backdrop {
-  background: rgba(21, 51, 42, 0.45);
-  backdrop-filter: blur(3px);
+  background: rgba(15, 35, 29, 0.62);
+  backdrop-filter: blur(6px);
+}
+
+html {
+  scrollbar-gutter: stable;
+}
+
+body.modal-open {
+  overflow: hidden;
 }
 
 .dialog__header {
