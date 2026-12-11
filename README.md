@@ -24,6 +24,8 @@ Au premier lancement, un compte administrateur est cree automatiquement.
 - utilisateur : `admin`
 - mot de passe : `admin1234`
 
+Si `ADMIN_PASSWORD` n'est pas defini, ce mot de passe par defaut devra etre change des la premiere connexion.
+
 Pour un usage reel, changez ces valeurs avant le premier demarrage avec les variables d'environnement suivantes :
 
 - `ADMIN_USERNAME`
@@ -65,6 +67,38 @@ python server.py --import-online-to-local --online-database-url "postgresql://us
 
 Vous pouvez aussi utiliser la variable d'environnement `ONLINE_DATABASE_URL` au lieu de mettre l'URL dans la commande.
 L'import copie les parametres, les utilisateurs et les fiches de tous les modules vers SQLite. Les sessions de connexion ne sont pas importees.
+
+### Synchronisation automatique vers la base locale
+
+Pour garder une copie locale a jour, utilisez `sync-online-to-local.ps1`. Le script lit l'URL publique Railway depuis `ONLINE_DATABASE_URL`, puis remplace `quality_sheets.db` par les donnees en ligne.
+
+Dans PowerShell, definissez d'abord l'URL publique PostgreSQL :
+
+```powershell
+[Environment]::SetEnvironmentVariable("ONLINE_DATABASE_URL", "postgresql://postgres:motdepasse@xxxx.proxy.rlwy.net:12345/railway", "User")
+```
+
+Fermez puis rouvrez PowerShell, puis testez la synchronisation :
+
+```powershell
+.\sync-online-to-local.ps1
+```
+
+Par defaut, le script remplace la base locale. Pour seulement mettre a jour et ajouter les donnees sans vider la base locale :
+
+```powershell
+.\sync-online-to-local.ps1 -KeepLocal
+```
+
+Pour installer une synchronisation automatique toutes les heures :
+
+```powershell
+.\install-sync-task.ps1
+```
+
+Le Planificateur de taches Windows lancera ensuite `sync-online-to-local.ps1` automatiquement.
+
+Cette synchronisation est dans le sens PostgreSQL en ligne vers SQLite local. Les modifications faites uniquement dans `quality_sheets.db` seront remplacees par la version en ligne.
 
 ## Mot de passe oublie
 

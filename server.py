@@ -226,7 +226,7 @@ def ensure_user_columns(connection: DBConnection) -> None:
         )
 
 
-def init_db() -> None:
+def init_db(seed_admin: bool = True) -> None:
     with get_connection() as connection:
         if not using_postgres():
             db_execute(connection, "PRAGMA journal_mode=WAL")
@@ -520,11 +520,12 @@ def init_db() -> None:
                 (get_module_prefix_key(module_name), default_prefix),
             )
         cleanup_expired_sessions(connection)
-        seed_default_admin(connection)
+        if seed_admin:
+            seed_default_admin(connection)
         connection.commit()
 
 
-def init_sqlite_db(local_db_path: Path) -> None:
+def init_sqlite_db(local_db_path: Path, seed_admin: bool = True) -> None:
     global DB_BACKEND, DB_PATH
 
     previous_backend = DB_BACKEND
@@ -532,7 +533,7 @@ def init_sqlite_db(local_db_path: Path) -> None:
     try:
         DB_BACKEND = "sqlite"
         DB_PATH = local_db_path.resolve()
-        init_db()
+        init_db(seed_admin=seed_admin)
     finally:
         DB_BACKEND = previous_backend
         DB_PATH = previous_db_path
@@ -658,7 +659,8 @@ def import_online_to_local(
         raise RuntimeError("Le package psycopg est requis pour importer depuis PostgreSQL.")
 
     local_db_path = local_db_path.resolve()
-    init_sqlite_db(local_db_path)
+    # Les utilisateurs viennent de la base en ligne : ne pas creer l'admin par defaut localement.
+    init_sqlite_db(local_db_path, seed_admin=False)
 
     summary: dict[str, object] = {
         "localDbPath": str(local_db_path),
@@ -700,9 +702,21 @@ def seed_default_admin(connection: DBConnection) -> None:
         return
 
     username = os.environ.get("ADMIN_USERNAME", "admin").strip().lower() or "admin"
-    password = os.environ.get("ADMIN_PASSWORD", "admin1234")
+    configured_password = os.environ.get("ADMIN_PASSWORD", "")
+    password = configured_password or "admin1234"
     display_name = os.environ.get("ADMIN_NAME", "Administrateur Qualite").strip() or "Administrateur Qualite"
-    create_user(connection, username, display_name, password, "admin")
+    user = create_user(connection, username, display_name, password, "admin")
+
+    if not configured_password:
+        db_execute(
+            connection,
+            "UPDATE users SET must_change_password = ? WHERE id = ?",
+            (True, user["id"]),
+        )
+        print(
+            f"ATTENTION : ADMIN_PASSWORD n'est pas defini. Le compte '{username}' a ete cree avec le mot de passe "
+            "par defaut 'admin1234', qui devra etre change a la premiere connexion."
+        )
 
 
 def get_prefix(connection: DBConnection, module: str) -> str:
@@ -895,8 +909,12 @@ def list_records(connection: DBConnection, module: str, params: dict[str, list[s
         values.append(status)
 
     if year != "all":
+        try:
+            year_value = int(year)
+        except ValueError as error:
+            raise ApiError(HTTPStatus.BAD_REQUEST, "Le filtre annee est invalide.") from error
         clauses.append("year = ?")
-        values.append(int(year))
+        values.append(year_value)
 
     if owner != "all":
         clauses.append("owner = ?")
@@ -1342,10 +1360,13 @@ class QualityRequestHandler(BaseHTTPRequestHandler):
         except ApiError as error:
             self.send_error_json(error.status, error.message)
         except DB_INTEGRITY_ERRORS as error:
+            # SQLite: "UNIQUE constraint failed: users.username"
+            # PostgreSQL: 'duplicate key value violates unique constraint "users_username_key"'
+            error_text = str(error)
             message = "Cette operation entre en conflit avec une donnee existante."
-            if "users.username" in str(error):
+            if "users.username" in error_text or "users_username_key" in error_text:
                 message = "Ce nom d'utilisateur existe deja."
-            if ".number" in str(error) or ".prefix, " in str(error):
+            elif any(marker in error_text for marker in (".number", ".prefix, ", "_number_key", "_prefix_serial_key")):
                 message = "Ce numero existe deja."
             self.send_error_json(HTTPStatus.CONFLICT, message)
         except Exception as error:
