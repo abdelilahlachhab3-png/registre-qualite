@@ -1008,7 +1008,7 @@ kbd {
   top: calc(100% + 10px);
   right: 0;
   display: grid;
-  width: 250px;
+  width: 290px;
   padding: 8px;
   border: 1px solid var(--line);
   border-radius: 16px;
@@ -1017,17 +1017,42 @@ kbd {
 }
 
 .user-menu__panel button {
-  padding: 10px 12px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 11px 12px;
   border: 0;
   border-radius: 10px;
   background: transparent;
   color: var(--text);
+  font-size: 0.95rem;
   text-align: left;
   cursor: pointer;
+  transition: background-color 120ms ease;
 }
 
-.user-menu__panel button:hover {
+.user-menu__panel button:hover,
+.user-menu__panel button:focus-visible {
   background: var(--accent-soft);
+  outline: 0;
+}
+
+.user-menu__icon {
+  display: inline-grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 22px;
+  font-size: 1.05rem;
+  line-height: 1;
+}
+
+.user-menu__danger .user-menu__icon {
+  font-size: 1.2rem;
+  font-weight: 700;
+}
+
+.user-menu__panel .user-menu__danger:hover {
+  background: rgba(188, 64, 54, 0.08);
 }
 
 .user-menu__panel hr {
