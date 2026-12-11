@@ -155,6 +155,8 @@ const elements = {
   ownerFilter: document.querySelector("#owner-filter"),
   yearFilter: document.querySelector("#year-filter"),
   statusChips: document.querySelector("#status-chips"),
+  resultsCount: document.querySelector("#results-count"),
+  clearFiltersButton: document.querySelector("#clear-filters"),
   globalSearchInput: document.querySelector("#global-search-input"),
   globalSearchResults: document.querySelector("#global-search-results"),
   reusableNumberField: document.querySelector("#reusable-number-field"),
@@ -339,6 +341,7 @@ function bindEvents() {
     loadRecords({ silent: true }).catch(() => {});
   });
   elements.statusFilter.addEventListener("change", (event) => setStatusFilter(event.target.value));
+  elements.clearFiltersButton.addEventListener("click", clearFilters);
   elements.ownerFilter.addEventListener("change", (event) => {
     state.filters.owner = event.target.value;
     loadRecords({ silent: true }).catch(() => {});
@@ -691,6 +694,7 @@ async function loadSummary() {
   renderModuleTabs();
   renderStats();
   renderStatusChips();
+  renderResultsCount();
 }
 
 async function loadUsersIfAllowed() {
@@ -868,6 +872,21 @@ async function deleteRecord(recordId) {
   } catch (error) {
     showFeedback(error.message, "error");
   }
+}
+
+function hasActiveFilters() {
+  const { query, status, owner, year } = state.filters;
+  return Boolean(query) || status !== "all" || owner !== "all" || year !== "all";
+}
+
+function clearFilters() {
+  state.filters = createDefaultFilters();
+  state.filtersByModule[state.currentModule] = state.filters;
+  applyFiltersToInputs();
+  elements.ownerFilter.value = "all";
+  elements.yearFilter.value = "all";
+  renderStatusChips();
+  loadRecords({ silent: true }).catch(() => {});
 }
 
 function setStatusFilter(status) {
@@ -1089,12 +1108,28 @@ function renderTable() {
     elements.recordsBody.append(fragment);
   });
 
-  const hasFilters = state.filters.query || state.filters.status !== "all"
-    || state.filters.owner !== "all" || state.filters.year !== "all";
+  const hasFilters = hasActiveFilters();
+  renderResultsCount();
   elements.emptyState.hidden = state.records.length > 0;
   elements.emptyState.textContent = hasFilters
     ? "Aucune fiche ne correspond a la recherche ou aux filtres."
     : getModuleConfig().emptyLabel;
+}
+
+function renderResultsCount() {
+  const shown = state.records.length;
+  const total = state.summary?.[state.currentModule]?.total;
+  const filtered = hasActiveFilters();
+  const plural = shown > 1 ? "s" : "";
+
+  let text = `${shown} fiche${plural} affichee${plural}`;
+  if (filtered && typeof total === "number") {
+    text += ` sur ${total}`;
+  }
+
+  elements.resultsCount.textContent = text;
+  elements.resultsCount.dataset.filtered = filtered ? "true" : "false";
+  elements.clearFiltersButton.hidden = !filtered;
 }
 
 function renderUsers() {

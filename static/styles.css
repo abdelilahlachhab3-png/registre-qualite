@@ -1178,6 +1178,28 @@ kbd {
   white-space: nowrap;
 }
 
+.results-bar {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 34px;
+  margin-bottom: 10px;
+}
+
+.results-bar__count {
+  font-weight: 700;
+  color: var(--muted);
+}
+
+.results-bar__count[data-filtered="true"] {
+  padding: 5px 12px;
+  border-radius: 999px;
+  color: var(--accent-dark);
+  background: var(--accent-soft);
+}
+
 @media (min-width: 761px) {
   /* Garde la cellule Actions alignee avec le reste de la ligne. */
   .actions-cell {
@@ -1191,6 +1213,7 @@ kbd {
 }
 
 .table-wrapper[data-loading="true"] {
+  pointer-events: none;
   opacity: 0.45;
   transition: opacity 120ms ease;
 }
