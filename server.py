@@ -33,6 +33,7 @@ DEFAULT_PREFIX = "QT230201-GSS-QA-ITN-01417"
 SESSION_DURATION_SECONDS = 8 * 60 * 60
 PBKDF2_ITERATIONS = 200_000
 ROLE_LEVELS = {"viewer": 1, "editor": 2, "admin": 3}
+BULK_DELETE_MAX = 10_000
 DBConnection = Any
 MODULE_DEFAULT_PREFIXES = {
     "itn": DEFAULT_PREFIX,
@@ -1439,6 +1440,11 @@ class QualityRequestHandler(BaseHTTPRequestHandler):
                 self.api_bulk_reserve_records(parsed)
                 return
 
+            if parsed.path == "/api/records/bulk-delete" and self.command == "POST":
+                self.require_role("admin")
+                self.api_bulk_delete_records(parsed)
+                return
+
             if parsed.path.startswith("/api/records/"):
                 record_id = self.parse_record_id(parsed.path)
                 if record_id is None:
@@ -1866,6 +1872,38 @@ class QualityRequestHandler(BaseHTTPRequestHandler):
             raise ApiError(HTTPStatus.NOT_FOUND, "Fiche introuvable.")
 
         self.send_json({"deleted": True})
+
+    def api_bulk_delete_records(self, parsed) -> None:
+        module = self.get_requested_module(parsed)
+        table_name = get_module_table(module)
+        payload = self.read_json_body()
+        raw_ids = payload.get("ids") if isinstance(payload, dict) else None
+        if not isinstance(raw_ids, list) or not raw_ids:
+            raise ApiError(HTTPStatus.BAD_REQUEST, "Aucune fiche sélectionnée.")
+        if len(raw_ids) > BULK_DELETE_MAX:
+            raise ApiError(
+                HTTPStatus.BAD_REQUEST,
+                f"Vous pouvez supprimer au maximum {BULK_DELETE_MAX} fiches à la fois.",
+            )
+        if any(isinstance(value, bool) or not isinstance(value, int) or value <= 0 for value in raw_ids):
+            raise ApiError(HTTPStatus.BAD_REQUEST, "La liste des fiches est invalide.")
+
+        record_ids = sorted(set(raw_ids))
+        deleted = 0
+        with get_connection() as connection:
+            begin_write(connection)
+            for start in range(0, len(record_ids), 500):
+                chunk = record_ids[start:start + 500]
+                placeholders = ", ".join("?" for _ in chunk)
+                cursor = db_execute(
+                    connection,
+                    f"DELETE FROM {table_name} WHERE id IN ({placeholders})",
+                    tuple(chunk),
+                )
+                deleted += max(cursor.rowcount, 0)
+            connection.commit()
+
+        self.send_json({"deleted": deleted})
 
     def api_list_users(self) -> None:
         with get_connection() as connection:

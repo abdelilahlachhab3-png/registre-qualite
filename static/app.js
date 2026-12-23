@@ -59,6 +59,9 @@ const state = {
   currentModule: getModuleFromPath(),
   records: [],
   visibleRows: ROWS_PER_PAGE,
+  // Fiches cochees pour la suppression groupee (administrateur seulement).
+  selectedIds: new Set(),
+  lastSelectedIndex: null,
   recordsStamp: null,
   reusableRecords: [],
   ownerOptions: [],
@@ -121,6 +124,12 @@ const elements = {
   reserveTitle: document.querySelector("#reserve-title"),
   recordsTitle: document.querySelector("#records-title"),
   recordsWrapper: document.querySelector("#records-wrapper"),
+  selectPage: document.querySelector("#select-page"),
+  selectionBar: document.querySelector("#selection-bar"),
+  selectionCount: document.querySelector("#selection-count"),
+  selectAllRecordsButton: document.querySelector("#select-all-records"),
+  clearSelectionButton: document.querySelector("#clear-selection"),
+  deleteSelectedButton: document.querySelector("#delete-selected"),
   userForm: document.querySelector("#user-form"),
   userFormTitle: document.querySelector("#user-form-title"),
   userFormHint: document.querySelector("#user-form-hint"),
@@ -373,7 +382,12 @@ function bindEvents() {
     state.visibleRows += ROWS_PER_PAGE;
     appendRows(firstNewRow);
     renderLoadMore();
+    renderSelection();
   });
+  elements.selectPage.addEventListener("change", (event) => selectDisplayedRecords(event.target.checked));
+  elements.selectAllRecordsButton.addEventListener("click", selectAllRecords);
+  elements.clearSelectionButton.addEventListener("click", clearSelection);
+  elements.deleteSelectedButton.addEventListener("click", deleteSelectedRecords);
   elements.ownerFilter.addEventListener("change", (event) => {
     state.filters.owner = event.target.value;
     loadRecords({ silent: true }).catch(() => {});
@@ -648,6 +662,7 @@ async function handleLogout() {
 
   state.currentUser = null;
   state.records = [];
+  state.selectedIds.clear();
   state.reusableRecords = [];
   state.ownerOptions = [];
   state.users = [];
@@ -720,6 +735,14 @@ async function loadRecords(options = {}) {
     if (listKey !== state.listKey) {
       state.listKey = listKey;
       state.visibleRows = ROWS_PER_PAGE;
+      state.selectedIds.clear();
+      state.lastSelectedIndex = null;
+    } else {
+      // Actualisation : on garde la selection, sans les fiches disparues.
+      const ids = new Set(response.records.map((record) => record.id));
+      state.selectedIds.forEach((id) => {
+        if (!ids.has(id)) state.selectedIds.delete(id);
+      });
     }
     state.recordsStamp = stamp;
     state.records = response.records;
@@ -1013,6 +1036,40 @@ async function deleteRecord(recordId) {
   }
 }
 
+async function deleteSelectedRecords() {
+  if (!isAdmin()) return;
+  const selected = state.records.filter((record) => state.selectedIds.has(record.id));
+  if (selected.length === 0) return;
+
+  const count = selected.length;
+  const code = getModuleConfig().code;
+  const preview = selected.slice(0, 5).map((record) => `• ${record.number}`).join("\n");
+  const more = count > 5 ? `\n… et ${count - 5} autre(s)` : "";
+  const sensitive = selected.filter((record) => !["reserved", "unused"].includes(record.status)).length;
+  const warning = sensitive > 0
+    ? `\n\nAttention : ${sensitive} fiche(s) ne sont ni « Réservée » ni « Non utilisé ».`
+    : "";
+  const message = `Supprimer définitivement ${count} fiche${count > 1 ? "s" : ""} ${code} ?\n\n${preview}${more}${warning}\n\nCette action est irréversible.`;
+  if (!window.confirm(message)) return;
+
+  elements.deleteSelectedButton.disabled = true;
+  try {
+    const response = await fetchJson(buildModuleApiUrl("/api/records/bulk-delete"), {
+      method: "POST",
+      body: JSON.stringify({ ids: selected.map((record) => record.id) }),
+    });
+    if (state.editingId !== null && state.selectedIds.has(state.editingId)) resetForm();
+    clearSelection();
+    await refreshAfterChange();
+    const deleted = Number(response.deleted) || 0;
+    showFeedback(deleted > 1 ? `${deleted} fiches ont été supprimées.` : `${deleted} fiche a été supprimée.`);
+  } catch (error) {
+    showFeedback(error.message, "error");
+  } finally {
+    elements.deleteSelectedButton.disabled = false;
+  }
+}
+
 function hasActiveFilters() {
   const { query, status, owner, year } = state.filters;
   return Boolean(query) || status !== "all" || owner !== "all" || year !== "all";
@@ -1213,9 +1270,11 @@ function renderOwnerFilter() {
 }
 
 function renderTable() {
+  elements.recordsWrapper.dataset.selectable = isAdmin() ? "true" : "false";
   elements.recordsBody.innerHTML = "";
   appendRows(0);
   renderLoadMore();
+  renderSelection();
 
   const hasFilters = hasActiveFilters();
   renderResultsCount();
@@ -1233,9 +1292,23 @@ function renderLoadMore() {
 }
 
 function appendRows(start) {
-  state.records.slice(start, state.visibleRows).forEach((record) => {
+  const admin = isAdmin();
+  state.records.slice(start, state.visibleRows).forEach((record, offset) => {
+    const index = start + offset;
     const fragment = elements.rowTemplate.content.cloneNode(true);
-    const cells = fragment.querySelectorAll("td");
+    const row = fragment.querySelector("tr");
+    row.dataset.recordId = String(record.id);
+    row.dataset.selected = state.selectedIds.has(record.id) ? "true" : "false";
+
+    const checkbox = fragment.querySelector('[data-action="select"]');
+    checkbox.checked = state.selectedIds.has(record.id);
+    checkbox.disabled = !admin;
+    checkbox.setAttribute("aria-label", `Sélectionner ${record.number}`);
+    checkbox.addEventListener("click", (event) => {
+      toggleRecordSelection(index, checkbox.checked, event.shiftKey);
+    });
+
+    const cells = fragment.querySelectorAll("td:not(.select-cell)");
     cells[0].textContent = record.number;
 
     cells[1].textContent = record.title;
@@ -1280,6 +1353,82 @@ function renderResultsCount() {
   elements.resultsCount.textContent = text;
   elements.resultsCount.dataset.filtered = filtered ? "true" : "false";
   elements.clearFiltersButton.hidden = !filtered;
+}
+
+/* ---------- Selection multiple (administrateur) ---------- */
+
+function toggleRecordSelection(index, checked, extendRange) {
+  if (!isAdmin()) return;
+  const anchor = state.lastSelectedIndex;
+  // Maj + clic : coche ou decoche toutes les fiches entre les deux clics.
+  const [from, to] = extendRange && anchor !== null
+    ? [Math.min(anchor, index), Math.max(anchor, index)]
+    : [index, index];
+
+  state.records.slice(from, to + 1).forEach((record) => {
+    if (checked) state.selectedIds.add(record.id);
+    else state.selectedIds.delete(record.id);
+  });
+  state.lastSelectedIndex = index;
+  renderSelection();
+}
+
+function getDisplayedRecords() {
+  return state.records.slice(0, Math.min(state.visibleRows, state.records.length));
+}
+
+function selectDisplayedRecords(checked) {
+  if (!isAdmin()) return;
+  getDisplayedRecords().forEach((record) => {
+    if (checked) state.selectedIds.add(record.id);
+    else state.selectedIds.delete(record.id);
+  });
+  state.lastSelectedIndex = null;
+  renderSelection();
+}
+
+function selectAllRecords() {
+  if (!isAdmin()) return;
+  state.records.forEach((record) => state.selectedIds.add(record.id));
+  renderSelection();
+}
+
+function clearSelection() {
+  state.selectedIds.clear();
+  state.lastSelectedIndex = null;
+  renderSelection();
+}
+
+function renderSelection() {
+  const admin = isAdmin();
+  if (!admin) state.selectedIds.clear();
+
+  elements.recordsBody.querySelectorAll("tr[data-record-id]").forEach((row) => {
+    const selected = state.selectedIds.has(Number(row.dataset.recordId));
+    row.dataset.selected = selected ? "true" : "false";
+    const checkbox = row.querySelector('[data-action="select"]');
+    if (checkbox) checkbox.checked = selected;
+  });
+
+  const displayed = getDisplayedRecords();
+  const selectedDisplayed = displayed.filter((record) => state.selectedIds.has(record.id)).length;
+  elements.selectPage.disabled = !admin || displayed.length === 0;
+  elements.selectPage.checked = displayed.length > 0 && selectedDisplayed === displayed.length;
+  elements.selectPage.indeterminate = selectedDisplayed > 0 && selectedDisplayed < displayed.length;
+
+  const count = state.selectedIds.size;
+  elements.selectionBar.hidden = !admin || count === 0;
+  if (elements.selectionBar.hidden) return;
+
+  const plural = count > 1 ? "s" : "";
+  elements.selectionCount.textContent = `${count} fiche${plural} sélectionnée${plural}`;
+  elements.deleteSelectedButton.textContent = count > 1
+    ? `Supprimer les ${count} fiches`
+    : "Supprimer la fiche";
+
+  const total = state.records.length;
+  elements.selectAllRecordsButton.hidden = count >= total;
+  elements.selectAllRecordsButton.textContent = `Sélectionner les ${total} fiches trouvées`;
 }
 
 function renderUsers() {

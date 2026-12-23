@@ -162,12 +162,20 @@
           <button id="clear-filters" class="button button--tiny button--ghost" type="button" hidden>Effacer les filtres</button>
         </div>
 
+        <div id="selection-bar" class="selection-bar" role="region" aria-label="Fiches sélectionnées" hidden>
+          <span id="selection-count" class="selection-bar__count"></span>
+          <button id="select-all-records" class="button button--tiny button--ghost" type="button" hidden></button>
+          <button id="clear-selection" class="button button--tiny button--ghost" type="button">Annuler la sélection</button>
+          <button id="delete-selected" class="button button--tiny button--danger" type="button">Supprimer la sélection</button>
+        </div>
+
         <div id="feedback" class="feedback" hidden></div>
 
         <div id="records-wrapper" class="table-wrapper">
           <table>
             <thead>
               <tr>
+                <th class="select-cell"><input id="select-page" class="select-box" type="checkbox" aria-label="Sélectionner les fiches affichées" /></th>
                 <th>Numéro</th>
                 <th>Intitulé</th>
                 <th>Service</th>
@@ -442,6 +450,7 @@
 
   <template id="row-template">
     <tr>
+      <td data-label="Sélection" class="select-cell"><input class="select-box" type="checkbox" data-action="select" /></td>
       <td data-label="Numéro" class="record-number"></td>
       <td data-label="Intitulé"></td>
       <td data-label="Service"></td>

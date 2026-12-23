@@ -1727,3 +1727,111 @@ body.modal-open {
     min-height: 42px;
   }
 }
+
+/* =========================================================
+   Selection multiple et suppression groupee (administrateur)
+   ========================================================= */
+
+.table-wrapper:not([data-selectable="true"]) .select-cell {
+  display: none;
+}
+
+th.select-cell,
+td.select-cell {
+  width: 44px;
+  padding-right: 0;
+  vertical-align: top;
+}
+
+.select-box {
+  width: 20px;
+  height: 20px;
+  margin: 2px 0 0;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
+.select-box:disabled {
+  cursor: default;
+}
+
+#records-body tr[data-selected="true"] td {
+  background: rgba(14, 122, 86, 0.08);
+}
+
+.selection-bar {
+  position: sticky;
+  top: 96px;
+  z-index: 3;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 12px;
+  padding: 10px 14px;
+  border: 1px solid rgba(188, 64, 54, 0.28);
+  border-radius: var(--radius-lg);
+  background: #fff7f5;
+  box-shadow: 0 8px 22px rgba(31, 42, 51, 0.08);
+}
+
+.selection-bar__count {
+  font-weight: 700;
+  color: var(--danger);
+  margin-right: auto;
+}
+
+@media (max-width: 760px) {
+  /* Sur telephone, la barre reste en bas de l'ecran, sous le pouce. */
+  .selection-bar {
+    position: fixed;
+    top: auto;
+    left: 12px;
+    right: 12px;
+    bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+    z-index: 30;
+    margin: 0;
+    box-shadow: 0 12px 32px rgba(31, 42, 51, 0.22);
+  }
+
+  #records-body tr[data-selected="true"] {
+    border-color: rgba(14, 122, 86, 0.45);
+    background: #eef6f1;
+  }
+
+  #records-body tr[data-selected="true"] td {
+    background: transparent;
+  }
+
+  /* Le flou de la carte enfermerait la barre fixe dans la carte. */
+  .records-card {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+
+  /* Laisse de la place pour la barre afin de voir les dernieres fiches. */
+  body:has(.selection-bar:not([hidden])) {
+    padding-bottom: 170px;
+  }
+
+  .selection-bar__count {
+    flex-basis: 100%;
+  }
+
+  .selection-bar .button {
+    flex: 1 1 auto;
+    min-height: 40px;
+  }
+
+  #records-body td.select-cell {
+    width: auto;
+    align-items: center;
+    padding-right: 0;
+  }
+
+  #records-body td.select-cell .select-box {
+    width: 24px;
+    height: 24px;
+    margin: 0;
+  }
+}
